@@ -1,0 +1,92 @@
+const http=require('node:http'),fs=require('node:fs'),path=require('node:path'),crypto=require('node:crypto');
+const {DatabaseSync}=require('node:sqlite');
+const A='23456789ABCDEFGHJKMNPQRSTUVWXYZ';
+const LIMIT=14e6, MAXFILES=10e6;
+const sha=s=>crypto.createHash('sha256').update(s).digest('hex');
+const norm=c=>String(c||'').toUpperCase().replace(/[^A-Z0-9]/g,'');
+const code=()=>Array.from({length:10},()=>A[crypto.randomInt(A.length)]).join('');
+const hashPw=(p,s)=>crypto.scryptSync(p,s,32);
+function createApp({db:file=':memory:',now=Date.now,trustProxy=false,quota=500e6,perAddr=50e6,maxShares=1000,maxUploads=4,maxInflight=40e6,maxDownloads=8,uploadMs=30000}={}){
+  const db=new DatabaseSync(file);
+  db.exec('PRAGMA busy_timeout=2000');
+  if(/** @type {any} */(db.prepare('PRAGMA auto_vacuum').get()).auto_vacuum!==1)db.exec('PRAGMA auto_vacuum=FULL;VACUUM');
+  db.exec('CREATE TABLE IF NOT EXISTS shares(id TEXT PRIMARY KEY,items TEXT,expires INTEGER,salt BLOB,pw BLOB,once INTEGER,owner TEXT)');
+  if(!db.prepare('PRAGMA table_info(shares)').all().some(c=>c.name==='src'))db.exec("ALTER TABLE shares ADD COLUMN src TEXT NOT NULL DEFAULT ''");
+  db.exec('PRAGMA secure_delete=ON');
+  let inflight=0,downloads=0;const uploading=new Map();
+  /** @type {Map<string,{n:number,until:number}>} */
+  const hits=new Map();
+  const count=(k,win)=>{let h=/** @type {{n:number,until:number}} */(hits.get(k));if(!h||now()>h.until)hits.set(k,h={n:0,until:now()+win});return h};
+  const sweep=()=>{try{db.prepare('DELETE FROM shares WHERE expires<=?').run(now())}catch(e){console.error('cleanup failed:',e.message)}for(const[k,h]of hits)if(now()>h.until)hits.delete(k)};
+  const timer=setInterval(sweep,60000);timer.unref();
+  const send=(res,status,body,type='application/json')=>{res.writeHead(status,{'Content-Type':type,'Cache-Control':'no-store','X-Content-Type-Options':'nosniff','Referrer-Policy':'no-referrer','X-Frame-Options':'DENY','X-Robots-Tag':type.startsWith('text/html')?'all':'noindex','Content-Security-Policy':"default-src 'self'; img-src 'self' data:; frame-ancestors 'none'; base-uri 'none'"});res.end(type==='application/json'?JSON.stringify(body):body)};
+  const read=(req,limit)=>new Promise((ok,no)=>{const c=[];let n=0;const t=setTimeout(()=>fail(408),uploadMs);
+    const fail=e=>{clearTimeout(t);req.removeAllListeners('data');req.resume();no(e)};
+    req.on('data',d=>{n+=d.length;if(n>limit)fail(413);else c.push(d)});
+    req.on('end',()=>{clearTimeout(t);try{ok(JSON.parse(Buffer.concat(c).toString()))}catch{no(400)}});
+    req.on('error',()=>fail(400));req.on('close',()=>{if(!req.complete)fail(400)})});
+  const busy=(res,msg)=>{res.setHeader('Retry-After','10');res.setHeader('Connection','close');send(res,503,{error:msg})};
+  const files={'/':['index.html','text/html; charset=utf-8'],'/app.js':['app.js','text/javascript'],'/style.css':['style.css','text/css']};
+  const server=http.createServer(async(req,res)=>{try{
+    if(req.method==='GET'&&files[String(req.url).split('?')[0]]){const[f,t]=files[String(req.url).split('?')[0]];return send(res,200,fs.readFileSync(path.join(__dirname,'public',f)),t)}
+    if(req.method!=='POST'||!/^application\/json/.test(req.headers['content-type']||''))return send(res,404,{error:'Not found'});
+    const ip=String((trustProxy&&String(req.headers['x-forwarded-for']||'').split(',').pop()?.trim())||req.socket.remoteAddress);
+    let b;
+    if(req.url==='/api/shares'){
+      const len=Number(req.headers['content-length']),mine=uploading.get(ip)||0;
+      if(!Number.isInteger(len)){res.setHeader('Connection','close');return send(res,411,{error:'Length required.'})}
+      if(len>LIMIT)throw 413;
+      let total=0;for(const v of uploading.values())total+=v;
+      if(mine>=2||total>=maxUploads||inflight+len>maxInflight)return busy(res,'The server is busy. Try again shortly.');
+      uploading.set(ip,mine+1);inflight+=len;
+      try{b=await read(req,LIMIT)}finally{inflight-=len;const left=(uploading.get(ip)||1)-1;if(left)uploading.set(ip,left);else uploading.delete(ip)}
+    }else b=await read(req,4096);
+    if(!b||typeof b!=='object')throw 400;sweep();
+    if(req.url==='/api/shares'){
+      const c=count('c'+ip,600000);if(++c.n>20)return send(res,429,{error:'Too many shares. Try again later.'});
+      const items=b.items;let size=0;
+      if(!Array.isArray(items)||!items.length||items.length>30)return send(res,400,{error:'Add 1 to 30 items.'});
+      const clean=items.map(i=>{if(i?.kind==='text'&&typeof i.text==='string'&&i.text&&i.text.length<=200000)return{kind:'text',text:i.text};
+        if(i?.kind==='file'&&typeof i.data==='string'&&/^[A-Za-z0-9+/]*={0,2}$/.test(i.data)){size+=Buffer.byteLength(i.data,'base64');return{kind:'file',name:String(i.name||'file').replace(/[\/\\\x00-\x1f\x7f\u200e\u200f\u202a-\u202e\u2066-\u2069]/g,'_').replace(/^[._]*_|^\.+/,'_').slice(0,120),type:String(i.type||'').slice(0,80),data:i.data}}
+        throw 400});
+      if(size>MAXFILES)return send(res,413,{error:'Files are limited to 10 MB in total.'});
+      const json=JSON.stringify(clean);
+      const mins=[10,60,1440,10080].includes(b.minutes)?b.minutes:1440;
+      const pw=typeof b.password==='string'&&b.password?b.password.slice(0,100):null,salt=pw?crypto.randomBytes(16):null;
+      const k=code(),owner=crypto.randomBytes(24).toString('hex'),expires=now()+mins*60000;
+      const hash=pw?hashPw(pw,salt):null,src=sha(ip),bytes=Buffer.byteLength(json);
+      const used='COALESCE(SUM(LENGTH(CAST(items AS BLOB))),0) n, COUNT(*) c';
+      let full=null;db.exec('BEGIN IMMEDIATE');
+      try{
+        const all=/** @type {any} */(db.prepare('SELECT '+used+' FROM shares').get()),own=/** @type {any} */(db.prepare('SELECT '+used+' FROM shares WHERE src=?').get(src));
+        if(all.c>=maxShares||all.n+bytes>quota)full=[507,'The server is full. Try again later.'];
+        else if(own.n+bytes>perAddr)full=[429,'You have too much stored. Revoke a share or wait for one to expire.'];
+        else db.prepare('INSERT INTO shares VALUES(?,?,?,?,?,?,?,?)').run(sha(k),json,expires,salt,hash,b.once?1:0,sha(owner),src);
+        db.exec('COMMIT');
+      }catch(e){db.exec('ROLLBACK');throw e}
+      if(full)return send(res,full[0],{error:full[1]});
+      return send(res,201,{code:k,owner,expires});
+    }
+    if(req.url==='/api/retrieve'){
+      const f=count('r'+ip,60000);if(f.n>=10)return send(res,429,{error:'Too many attempts. Wait a minute.'});
+      const id=sha(norm(b.code)),r=/** @type {any} */(db.prepare('SELECT * FROM shares WHERE id=? AND expires>?').get(id,now()));
+      if(!r){f.n++;return send(res,404,{error:'No clipboard found. Check the code; it may have expired.'})}
+      const g=count('p'+id,900000);if(r.pw&&g.n>=20)return send(res,429,{error:'Too many password attempts. Try again in 15 minutes.'});
+      if(r.pw&&!(typeof b.password==='string'&&crypto.timingSafeEqual(hashPw(b.password.slice(0,100),r.salt),r.pw))){if(b.password){f.n++;g.n++}return send(res,401,{error:'Enter the correct password.',password:true})}
+      if(downloads>=maxDownloads)return busy(res,'The server is busy. Try again shortly.');
+      downloads++;res.once('close',()=>downloads--);res.setTimeout(60000,()=>res.destroy());
+      if(r.once&&!db.prepare('DELETE FROM shares WHERE id=?').run(id).changes)return send(res,404,{error:'Already retrieved.'});
+      return send(res,200,{items:JSON.parse(r.items),expires:r.expires,once:!!r.once});
+    }
+    if(req.url==='/api/revoke'){
+      const n=db.prepare('DELETE FROM shares WHERE id=? AND owner=?').run(sha(norm(b.code)),sha(String(b.owner))).changes;
+      return send(res,n?200:404,n?{ok:true}:{error:'Share not found.'});
+    }
+    send(res,404,{error:'Not found'});
+  }catch(e){const s=typeof e==='number'?e:500;if(res.destroyed)return;if(s===408||s===413)res.setHeader('Connection','close');if(s===500)console.error(e.message);send(res,s,{error:s===413?'Too large.':s===400?'Invalid request.':s===408?'Upload took too long.':'Server error.'})}});
+  server.requestTimeout=60000;server.headersTimeout=15000;server.maxConnections=200;
+  server.on('close',()=>{clearInterval(timer);db.close()});
+  return server;
+}
+module.exports={createApp};
+if(require.main===module)createApp({db:process.env.DB_PATH||'clipboard.db',trustProxy:process.env.TRUST_PROXY==='1'}).listen(process.env.PORT||3000,()=>console.log('http://localhost:'+(process.env.PORT||3000)));

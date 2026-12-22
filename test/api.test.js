@@ -1,0 +1,11 @@
+const test=require('node:test'),assert=require('node:assert');
+const {createApp}=require('../server');
+async function start(t,o){const s=createApp(o);await new Promise(r=>s.listen(0,r));t.after(()=>{s.closeAllConnections();s.close()});
+  return async(p,b)=>{const r=await fetch(`http://127.0.0.1:${s.address().port}/api/${p}`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(b)});return{status:r.status,...await r.json()}}}
+const items=[{kind:'text',text:'9800000000'},{kind:'file',name:'../a.bin',type:'',data:Buffer.from([0,1,255]).toString('base64')}];
+test('round trip keeps order and bytes, sanitises names',async t=>{const api=await start(t);const c=await api('shares',{items});const r=await api('retrieve',{code:c.code.toLowerCase()});assert.equal(r.items[0].text,'9800000000');assert.equal(r.items[1].data,items[1].data);assert.equal(r.items[1].name,'_a.bin')});
+test('password, revoke and owner check',async t=>{const api=await start(t);const c=await api('shares',{items,password:'pw'});assert.equal((await api('retrieve',{code:c.code})).status,401);assert.equal((await api('retrieve',{code:c.code,password:'pw'})).status,200);assert.equal((await api('revoke',{code:c.code,owner:'no'})).status,404);assert.equal((await api('revoke',c)).status,200);assert.equal((await api('retrieve',{code:c.code,password:'pw'})).status,404)});
+test('expiry',async t=>{let time=0;const api=await start(t,{now:()=>time});const c=await api('shares',{items,minutes:10});time=600001;assert.equal((await api('retrieve',{code:c.code})).status,404)});
+test('one-time survives concurrent requests',async t=>{const api=await start(t);const c=await api('shares',{items,once:true});const all=await Promise.all([1,2,3,4,5].map(()=>api('retrieve',{code:c.code})));assert.equal(all.filter(r=>r.status===200).length,1)});
+test('guessing is rate limited',async t=>{const api=await start(t);let last;for(let i=0;i<11;i++)last=await api('retrieve',{code:'WRONG'});assert.equal(last.status,429)});
+test('rejects empty and malformed items',async t=>{const api=await start(t);assert.equal((await api('shares',{items:[]})).status,400);assert.equal((await api('shares',{items:[{kind:'x'}]})).status,400)});

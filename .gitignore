@@ -1,0 +1,8 @@
+node_modules/
+*.db
+*.db-journal
+__pycache__/
+.env
+.env.*
+*.log
+*.zip

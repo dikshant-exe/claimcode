@@ -1,0 +1,28 @@
+const test=require('node:test'),assert=require('node:assert'),http=require('node:http'),fs=require('node:fs'),os=require('node:os'),path=require('node:path'),{spawn}=require('node:child_process');
+const {createApp}=require('../server');
+const share=(n=1000)=>({items:[{kind:'text',text:'a'.repeat(n)}]});
+const tmp=()=>path.join(fs.mkdtempSync(path.join(os.tmpdir(),'cc-')),'c.db');
+const post=async(port,p,b,ip='1.1.1.1')=>{const r=await fetch(`http://127.0.0.1:${port}/api/${p}`,{method:'POST',headers:{'Content-Type':'application/json','x-forwarded-for':ip},body:JSON.stringify(b)});return{status:r.status,...await r.json()}};
+async function start(t,o){const s=createApp({trustProxy:true,...o});await new Promise(r=>s.listen(0,r));t.after(()=>{s.closeAllConnections();s.close()});return s.address().port}
+const many=(port,n,ip)=>Promise.all(Array.from({length:n},(_,i)=>post(port,'shares',share(),ip||'2.0.0.'+i)));
+const ok=a=>a.filter(r=>r.status===201).length;
+const stall=(port,ip,len=1000)=>{const q=http.request({port,method:'POST',path:'/api/shares',headers:{'Content-Type':'application/json','Content-Length':len,'x-forwarded-for':ip}});q.on('error',()=>{});const status=new Promise(r=>q.on('response',x=>{x.resume();r(x.statusCode)}));q.write('{');return{q,status}};
+const wait=ms=>new Promise(r=>setTimeout(r,ms));
+test('concurrent creates cannot exceed byte quota',async t=>assert.equal(ok(await many(await start(t,{quota:5200,maxUploads:20}),12)),5));
+test('concurrent creates cannot exceed share count',async t=>assert.equal(ok(await many(await start(t,{maxShares:3,maxUploads:20}),12)),3));
+test('per-address storage is capped and revoke frees it',async t=>{const p=await start(t,{perAddr:1500});const a=await post(p,'shares',share());assert.equal((await post(p,'shares',share())).status,429);assert.equal((await post(p,'revoke',a)).status,200);assert.equal((await post(p,'shares',share())).status,201)});
+test('upload slots reject excess, stay responsive, free on abort',async t=>{const p=await start(t,{maxUploads:2});const a=stall(p,'3.0.0.1'),b=stall(p,'3.0.0.2');await wait(100);
+  assert.equal((await post(p,'shares',share())).status,503);assert.equal((await post(p,'retrieve',{code:'x'})).status,404);
+  a.q.destroy();b.q.destroy();await wait(100);assert.equal((await post(p,'shares',share())).status,201)});
+test('in-progress bytes are capped',async t=>{const p=await start(t,{maxInflight:5000});const a=stall(p,'3.0.0.1',4500);await wait(100);assert.equal((await post(p,'shares',share())).status,503);a.q.destroy()});
+test('slow upload times out and releases its slot',async t=>{const p=await start(t,{maxUploads:1,uploadMs:200});assert.equal(await stall(p,'3.0.0.1').status,408);assert.equal((await post(p,'shares',share())).status,201)});
+test('twelve large uploads at once: bounded and clean',async t=>{const p=await start(t,{});const big={items:[{kind:'file',name:'b',data:Buffer.alloc(9e6).toString('base64')}]};
+  const r=await Promise.all(Array.from({length:12},(_,i)=>post(p,'shares',big,'4.0.0.'+i).catch(()=>({status:503}))));assert.ok(ok(r)>=1);assert.ok(r.every(x=>x.status===201||x.status===503));assert.equal((await post(p,'shares',share())).status,201)});
+test('oversized retrieve body is refused',async t=>assert.equal((await post(await start(t,{}),'retrieve',{code:'a'.repeat(5000)})).status,413));
+test('disk space is reclaimed after revoke',async t=>{const db=tmp(),p=await start(t,{db});const a=await post(p,'shares',share(200000));const before=fs.statSync(db).size;await post(p,'revoke',a);assert.ok(fs.statSync(db).size<before-150000)});
+test('data survives SIGKILL and restart; database is intact',async t=>{const db=tmp(),port=String(20000+process.pid%20000);
+  const run=async()=>{const c=spawn(process.execPath,[path.join(__dirname,'../server.js')],{env:{...process.env,DB_PATH:db,PORT:port}});await new Promise(r=>c.stdout.once('data',r));return c};
+  let c=await run();const a=await post(port,'shares',share(5));c.kill('SIGKILL');await new Promise(r=>c.once('exit',r));c=await run();t.after(()=>c.kill());
+  assert.equal((await post(port,'retrieve',a)).status,200);const {DatabaseSync}=require('node:sqlite');const d=new DatabaseSync(db);assert.equal(d.prepare('PRAGMA integrity_check').get().integrity_check,'ok');d.close()});
+test('download cap refuses without consuming an open-once share',async t=>{const db=tmp();let p=await start(t,{db,maxDownloads:0});const a=await post(p,'shares',{...share(),once:true});assert.equal((await post(p,'retrieve',a)).status,503);p=await start(t,{db});assert.equal((await post(p,'retrieve',a)).status,200)});
+test('database from the previous version is migrated',async t=>{const db=tmp(),{DatabaseSync}=require('node:sqlite');const d=new DatabaseSync(db);d.exec('CREATE TABLE shares(id TEXT PRIMARY KEY,items TEXT,expires INTEGER,salt BLOB,pw BLOB,once INTEGER,owner TEXT)');d.close();assert.equal((await post(await start(t,{db}),'shares',share())).status,201)});

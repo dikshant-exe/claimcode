@@ -1,0 +1,20 @@
+:root{--bg:#f7f8fa;--card:#fff;--ink:#171a24;--line:#d9dce5;--accent:#4449d6;color-scheme:light}
+:root[data-theme=dark]{--bg:#10131c;--card:#191d2a;--ink:#eceef5;--line:#343a4d;--accent:#8d91ff;color-scheme:dark}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,sans-serif}
+header,main{max-width:1080px;margin:auto;padding:16px}header,.row{display:flex;gap:12px;flex-wrap:wrap;align-items:center}header{justify-content:space-between}
+h1{font-size:clamp(2.2rem,6vw,4.2rem);line-height:1;letter-spacing:-.035em;margin:32px 0}h2{font-size:1.1rem;margin:0 0 12px}
+.desk{display:grid;grid-template-columns:minmax(0,2fr) minmax(0,1fr);gap:20px;align-items:start}
+#drop,aside{background:var(--card);border:1px solid var(--line);border-radius:8px;padding:20px}#drop.over{outline:3px dashed var(--accent)}
+aside{border-top:6px solid var(--accent)}
+input,textarea,select,button,.file{font:inherit;color:inherit;background:var(--card);border:1px solid var(--line);border-radius:6px;padding:10px;min-height:44px}
+textarea{width:100%;min-height:150px;resize:vertical;font-family:ui-monospace,monospace}#get input{width:100%;margin:4px 0 12px}#code{font:1.4rem ui-monospace,monospace;text-transform:uppercase}
+button{background:var(--accent);border-color:var(--accent);color:var(--bg);font-weight:600;cursor:pointer}button.quiet,.file{background:transparent;color:inherit;border-color:var(--line);font-weight:400;cursor:pointer}
+button:disabled{opacity:.6}:focus-visible,.file:focus-within{outline:3px solid var(--accent);outline-offset:2px}
+.file input{position:absolute;opacity:0;width:1px}.row{margin:12px 0}.item{border-bottom:1px solid var(--line);padding:8px 0;overflow-wrap:anywhere}
+pre{white-space:pre-wrap}img{max-width:100%;max-height:320px;display:block}
+.stub{margin-top:16px;border-top:2px dashed var(--line);padding-top:16px}.stub output{display:block;font:700 clamp(1.6rem,7vw,2.6rem) ui-monospace,monospace;letter-spacing:.08em}
+section{margin-top:28px}#drop{margin:0}.about{max-width:60ch}#msg{min-height:24px;font-weight:600}
+@media(max-width:760px){.desk{grid-template-columns:1fr}aside{order:-1}}
+input[type=checkbox]{min-height:0;width:20px;height:20px;vertical-align:middle}
+#drop,aside{min-width:0}.row label{max-width:100%}input,select{max-width:100%}
+a{color:var(--accent)}

@@ -1,0 +1,14 @@
+name: CI
+on: [push, pull_request]
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: {node-version: 22}
+      - run: node --check server.js && node --check public/app.js
+      - run: npx -y -p typescript@6.0.3 -p @types/node@22 tsc -p jsconfig.json
+      - run: npm test
+      - run: pip install playwright==1.63.0 && playwright install --with-deps chromium
+      - run: npm start & sleep 2; python test/e2e.py

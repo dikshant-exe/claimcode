@@ -1,0 +1,14 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Claimcode: share a clipboard with one code</title><meta name="description" content="Put text or files in, get a code, pick them up on any device. No account."><link rel="stylesheet" href="/style.css"></head><body>
+<header><b>Claimcode</b><button id="theme" class="quiet">Switch theme</button></header>
+<main><h1>Paste it here.<br>Pick it up anywhere.</h1>
+<div class="desk">
+<section id="drop" aria-label="Create clipboard"><h2>Create clipboard</h2><div id="items"></div>
+<div class="row"><button id="addText" class="quiet">Add another text</button><label class="quiet file">Add files<input id="files" type="file" multiple></label><span id="size"></span></div>
+<div class="row"><label>Keep for <select id="minutes"><option value="10">10 minutes</option><option value="60">1 hour</option><option value="1440" selected>1 day</option><option value="10080">7 days</option></select></label><label>Password <input id="newpw" type="password" autocomplete="new-password" placeholder="Optional"></label><label><input id="once" type="checkbox"> Open once only</label></div>
+<button id="make">Generate code</button><div id="ticket" aria-live="polite"></div></section>
+<aside><h2>Retrieve with code</h2><form id="get"><label for="code">Sharing code</label><input id="code" autocomplete="off" autocapitalize="characters" spellcheck="false" required><div id="pwbox" hidden><label for="pw">Password</label><input id="pw" type="password"></div><button>Retrieve</button></form></aside>
+</div>
+<p id="msg" role="status"></p><section id="result" aria-live="polite"></section>
+<section><h2>Your recent codes</h2><ul id="recent"></ul></section>
+<section class="about"><h2>Privacy</h2><p>Anyone who has the code can open the clipboard, unless you set a password. Content is stored on the server until it expires. It is not end-to-end encrypted, so don’t share secrets you couldn’t afford to lose.</p></section>
+</main><script src="/app.js"></script></body></html>

@@ -1,0 +1,37 @@
+# Claimcode (working name; availability not checked)
+Share text and files with one code. Node 22.13+, no dependencies.
+
+    npm start   # http://localhost:3000
+    npm test
+
+Env: PORT, DB_PATH, TRUST_PROXY=1 (only behind one reverse proxy).
+Deploy on a host with HTTPS and a persistent disk. Run one instance (rate limits are in memory).
+API (JSON POST): /api/shares {items,minutes,password,once}; /api/retrieve {code,password}; /api/revoke {code,owner}.
+Codes are 10 characters (about 49 bits) and stored hashed. Content is stored unencrypted in SQLite.
+
+
+## Setup
+The app needs no install step. Type check (needs network): `npx -y -p typescript@6.0.3 -p @types/node@22 tsc -p jsconfig.json`. Browser test: `pip install playwright && playwright install chromium`, start the server on a fresh DB_PATH, then `python test/e2e.py`.
+
+## Architecture
+public/ (plain HTML, CSS, JS) calls server.js (Node http), which stores shares in one SQLite table. Codes and owner tokens are stored as SHA-256, passwords as salted scrypt. Expired rows are deleted every minute and before each API request.
+
+## Limits (server.js defaults)
+- Per share: 30 items, 10 MB of files, 14 MB request body. Other requests: 4 KB.
+- Stored: 500 MB of share data and 1,000 shares in total; 50 MB per address. SQLite file overhead is extra.
+- Uploads: 4 at once, 2 per address, 40 MB in progress, 30 s each. Downloads: 8 at once.
+- Per address: 20 share requests per 10 minutes, 10 failed retrievals per minute. Per share: 20 wrong passwords per 15 minutes.
+
+## Security limitations
+- No HTTPS of its own; put it behind a TLS proxy and use one instance.
+- Not encrypted at rest or end to end. No malware scanning.
+- A few addresses can occupy every upload or download slot; many addresses can fill storage.
+- Address limits treat each IPv6 address separately, and shared networks share a limit.
+- Password hashing blocks the event loop briefly. Rate limits reset on restart.
+- An open-once share is lost if the response never arrives.
+- Revoke tokens are kept in the sender's localStorage.
+
+Use Node 22.24.0 or a later security release.
+
+## Not built
+Object storage, history, collections, ZIP download, QR, PWA, SEO.
