@@ -4,7 +4,7 @@
 import io, os, re, shutil, subprocess, wave, zipfile
 import zxingcpp
 from PIL import Image
-from playwright.sync_api import sync_playwright, expect
+from playwright.sync_api import sync_playwright, expect, TimeoutError as PlaywrightTimeout
 
 U = os.environ.get('BASE_URL', 'http://localhost:3000')
 AXE = 'node_modules/axe-core/axe.min.js'
@@ -28,7 +28,14 @@ with sync_playwright() as p:
         return c
     def open_page(c, path=''):
         g = c.new_page(); g.on('pageerror', lambda e: errors.append(str(e)))
-        g.on('dialog', lambda d: d.accept()); g.goto(U + '/' + path); return g
+        g.on('dialog', lambda d: d.accept())
+        try: g.goto(U + '/' + path)
+        except PlaywrightTimeout:
+            # Automated Firefox sometimes loses a navigation to a page sending Cross-Origin-Opener-Policy
+            # (Mozilla bug 1706353). One retry, reported so it stays visible. Other browsers must not need it.
+            if BROWSER != 'firefox': raise
+            print('RETRY: page load timed out once', flush=True); g.goto(U + '/' + path)
+        return g
     def axe(g, what):
         if not AXE: return
         # Contrast is only meaningful once entrance fades have finished; a slow runner can take longer than a fixed pause.
