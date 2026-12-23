@@ -1,89 +1,105 @@
-# Claimcode work plan
+# Claimcode provisional work plan
 
-## Source of requirements
-**The original specification (about 600 lines) is missing.** It was not in the conversation, the uploaded files, the repository or saved notes. This plan is built only from:
+> **This is not the original specification.** The original (about 600 lines) was not available in the
+> conversation, uploads, repository or saved notes, and it has not been reconstructed. Requirements below
+> come only from confirmed sources. If the original is recovered, reconcile every line of it with this
+> file and mark added rows **S**.
 
-- **H**: the 235-line project handoff
-- **R**: the redesign brief
-- **C**: the follow-up asking for this plan
-
-It may omit requirements. When the original specification is available, check every line of it against this file and add rows marked **S**.
+## Sources
+| Mark | Source |
+|---|---|
+| H | 235-line project handoff (includes earlier reported test results) |
+| R | Redesign brief |
+| C | Owner's follow-up messages about the work plan |
+| D | README, source and tests in this repository |
 
 ## Status words
-- **Verified**: implemented, and checked by a test or run named in Evidence.
-- **Partial**: implemented in part, or implemented but not fully verified.
-- **Todo**: not started.
-- **Blocked**: needs something outside the repository.
+**Verified**: implemented and checked by the test or run named. **Partial**: implemented in part, or not
+fully verified. **Todo**: not started. **Blocked**: needs something outside the repository.
 
-## Milestones and dependencies
-| Milestone | Contents | Depends on |
-|---|---|---|
-| M0 | This plan | none |
-| M1 | Security and reliability gaps | M0 |
-| M2 | Performance with storage full | M1 |
-| M3 | Previews, Firefox and WebKit | M0 |
-| M4 | Deployment files, load script | M1, M2 |
-| M5 | Real host: HTTPS, load, devices | M4, and a server and domain from the owner |
-| Later | Design refinement (owner has asked to defer it) | owner feedback |
+## Milestones
+| Milestone | Contents | Depends on | State |
+|---|---|---|---|
+| M0 | Provisional plan | none | done |
+| M1 | Per-network limits, download cap, failure safety, clean stop | M0 | done |
+| M2 | Performance with storage full | M1 | done |
+| M3 | Media previews, Firefox and WebKit | M0 | see U11 |
+| M4 | Security headers, 404 page, service file, load script, deploy guide | M1, M2 | done in the repository |
+| M5 | Real host: HTTPS, load, real devices | M4 and a server and domain | blocked |
+| M6 | Design refinement | owner feedback | deferred by owner |
+| M7 | Reconcile with original specification | the specification | blocked |
 
 ## Requirements
 
-### Sharing (H, R)
-| ID | Requirement and acceptance | Status | Evidence / gap |
-|---|---|---|---|
-| F1 | Several text and file items in one share, order and bytes kept | Verified | api.test, e2e |
-| F2 | Retrieve by code or link; a link never opens a share by itself | Verified | e2e |
-| F3 | Expiry choices; expired shares are never served | Verified | api.test, ui-api.test |
-| F4 | Optional password, limited guessing | Verified | api.test, regress.test |
-| F5 | Open once: exactly one successful retrieval | Verified | api.test (concurrent), e2e |
-| F6 | Revoke by sender only | Verified | api.test, e2e |
-| F7 | Downloads with sanitised names | Verified | api.test, regress.test, e2e |
-| F8 | Several files at once (ZIP) | Partial | e2e opens it with Python; not tried in OS unzip tools |
-| F9 | No accounts, subscriptions or AI features | Verified | code review |
-| F10 | Existing links and API stay compatible | Verified | earlier API tests unchanged; e2e loads old history |
+### Sharing
+| ID | Src | Requirement and acceptance | Status | Evidence or gap |
+|---|---|---|---|---|
+| F1 | H D | Several text and file items, order and bytes kept | Verified | api.test, e2e |
+| F2 | H R | Retrieve by code or link; a link never opens a share by itself | Verified | e2e |
+| F3 | H D | 10 min, 1 h, 1 day, 7 days; expired shares never served; removed within a minute | Verified | api.test, ui-api.test, reliability.test |
+| F4 | H D | Optional password, stored as salted scrypt | Verified | api.test, code review |
+| F5 | H D | Open once: exactly one successful retrieval | Verified | api.test (concurrent), e2e |
+| F6 | H | Revoke by sender only | Verified | api.test, e2e |
+| F7 | H D | Downloads with sanitised names | Verified | api.test, regress.test, e2e |
+| F8 | R | Several files at once as ZIP, non-English names kept | Verified | e2e: Python and unzip; not tried in Windows or macOS tools |
+| F9 | H R | No accounts, subscriptions or AI | Verified | code review |
+| F10 | R D | Existing links, API, database and local history stay usable | Verified | earlier API tests unchanged, limits.test migration, e2e old history |
+| F11 | D | 10-character codes; codes and owner tokens stored hashed | Verified | code review, server.js |
 
-### Interface (R)
-| ID | Requirement and acceptance | Status | Evidence / gap |
-|---|---|---|---|
-| U1 | Landing page and consistent design system, light and dark | Partial | built; owner calls it "okish", refinement deferred |
-| U2 | Quick-share workspace, drag and drop, paste | Verified | e2e (synthetic drop and paste events) |
-| U3 | Rich file previews | Partial | images and text only |
-| U4 | Ticket with copy link, copy code, QR | Partial | QR decoded by software, not by a phone camera |
-| U5 | Recent shares with status, revoke, search | Verified | e2e, ui-api.test |
-| U6 | Copy all text | Verified | e2e (Chromium) |
-| U7 | Empty, loading, success and error states | Verified | e2e |
-| U8 | Useful mobile interactions | Partial | native share button untested; no real phone |
-| U9 | Desktop, tablet and mobile layouts, no overflow | Verified | e2e at 320, 390, 768, 1280 |
-| U10 | Keyboard use and accessibility | Partial | axe and keyboard checks; no screen reader test |
-| U11 | Works beyond Chromium | Todo | |
+### Interface
+| ID | Src | Requirement and acceptance | Status | Evidence or gap |
+|---|---|---|---|---|
+| U1 | R | Landing page and design system, light and dark | Partial | built; owner calls it "okish" (M6) |
+| U2 | R | Quick share, drag and drop, paste | Partial | e2e with simulated events; no manual OS drag or real paste |
+| U3 | R | Rich previews | Partial | image, text, audio tested; video untested; no PDF preview |
+| U4 | R | Copy link, copy code, QR, device share | Partial | QR decoded by software; share sheet stubbed |
+| U5 | R | History with status, search, revoke | Verified | e2e, ui-api.test |
+| U6 | R | Copy all text | Verified | e2e (clipboard read back in Chromium only) |
+| U7 | R H | Empty, loading, success and error states | Verified | e2e |
+| U8 | R | Useful mobile interactions | Partial | emulated touch; no real phone |
+| U9 | R H | 320, 390, 768, 1280 px without overflow | Verified | e2e |
+| U10 | R H | Keyboard use and accessibility | Partial | axe and keyboard checks; no screen reader |
+| U11 | C | Works in Chromium, Firefox and WebKit | Partial | Chromium and WebKit pass in CI (f5228c7); Firefox pending |
+| U12 | C | Friendly page for unknown addresses | Verified | ui-api.test, e2e |
 
-### Limits and security (H)
-| ID | Requirement and acceptance | Status | Evidence / gap |
-|---|---|---|---|
-| S1 | 30 items, 10 MB files, 14 MB request per share | Verified | regress.test, e2e, limits.test |
-| S2 | 50 MB per address, 500 MB and 1,000 shares total, transactional | Verified | limits.test |
-| S3 | 4 uploads (2 per address), 40 MB in progress, 30 s | Verified | limits.test |
-| S4 | 8 downloads at once | Verified | limits.test |
-| S5 | A few addresses cannot occupy all slots | Partial | uploads 2 and downloads 4 per network (reliability.test); two networks can still fill uploads |
-| S6 | Several addresses cannot fill storage | Partial | per-network cap, IPv6 counted per /64 (reliability.test); ten networks can still fill 500 MB |
-| S7 | Cleanup and save failures are safe | Verified | reliability.test: failed cleanup, failed open-once delete, failed save |
-| S8 | Server validation is authoritative; bad input is not a 500 | Verified | regress.test |
-| S9 | No script injection from shared content | Verified | e2e |
-| S10 | Rate limits survive restart | Todo | accepted limitation for one instance unless the owner wants it |
-| S11 | Encryption at rest and malware scanning | Todo | owner decision: both need design and running cost |
-| S12 | No secrets or generated data in Git | Verified | tracked files reviewed |
+### Limits and security
+| ID | Src | Requirement and acceptance | Status | Evidence or gap |
+|---|---|---|---|---|
+| S1 | H | 30 items, 10 MB files, 14 MB request, 200,000 characters per text | Verified | regress.test, limits.test, e2e |
+| S2 | H | 50 MB per network; 500 MB and 1,000 shares total; transactional | Verified | limits.test |
+| S3 | H | 4 uploads (2 per network), 40 MB in progress, 30 s | Verified | limits.test |
+| S4 | H | 8 downloads at once, 4 per network | Verified | limits.test, reliability.test |
+| S5 | H | A few addresses cannot occupy all slots | Partial | two networks can still fill uploads or downloads |
+| S6 | H | Several addresses cannot fill storage | Partial | IPv6 counted per /64; ten networks can still fill 500 MB |
+| S7 | H | Cleanup and save failures are safe | Verified | reliability.test |
+| S8 | D | 20 shares per 10 min and 10 failed retrievals per min per network; 20 wrong passwords per 15 min per share | Verified | api.test, regress.test, reliability.test |
+| S9 | H | Server validation authoritative; bad input is not a 500 | Verified | regress.test |
+| S10 | R | Shared content cannot run scripts | Verified | e2e |
+| S11 | C | Browser security headers; no cross-site form posts | Verified | ui-api.test |
+| S12 | H | Rate limits survive restart | Todo | accepted limitation for one instance |
+| S13 | H | Encryption at rest, malware scanning | Todo | owner decision: design and running cost |
+| S14 | H | No secrets or generated data in Git | Verified | tracked files reviewed |
 
-### Performance, delivery and deployment (H, C)
-| ID | Requirement and acceptance | Status | Evidence / gap |
-|---|---|---|---|
-| P1 | Server stays responsive with storage full | Verified | with 493 MB stored, a small share took 150-166 ms before and 2-4 ms after on the test machine; reliability.test checks the query plans |
-| P2 | GitHub Actions passes on the repository | Verified | run on bc4c89a |
-| D1 | HTTPS reverse proxy with connection limits | Partial | nginx tested locally with a self-signed certificate |
-| D2 | Runs as a service and stops cleanly | Partial | clean stop verified (reliability.test); service file comes in M4 |
-| D3 | Load test on the real host | Blocked | no host |
-| D4 | Real certificate, persistent disk, real phone check | Blocked | no host or domain |
-| D5 | Single instance | Verified | documented design limit |
-| G1 | Work on beta, keep history, never force-push, leave main alone | Verified | git log, remote refs |
+### Performance, delivery, deployment
+| ID | Src | Requirement and acceptance | Status | Evidence or gap |
+|---|---|---|---|---|
+| P1 | C | Responsive with storage full | Verified | 493 MB stored: small share 150-166 ms before, 2-4 ms after (test machine) |
+| P2 | H | GitHub Actions passes | Partial | see the latest run on beta |
+| D1 | H | HTTPS reverse proxy with connection limits | Partial | nginx tested locally, self-signed certificate |
+| D2 | C | Runs as a service and stops cleanly | Partial | stop tested; service file never started under systemd |
+| D3 | H | Load test on the real host | Blocked | script ready; local run of 400 shares, no failures, 95th percentile under 35 ms |
+| D4 | H | Real certificate, persistent disk, real phone check | Blocked | needs a server and domain |
+| D5 | H | Single instance | Verified | documented design limit |
+| D6 | D | Node 22.13+, nothing to install | Verified | CI, local runs |
+| D7 | D | Data survives a killed process | Verified | limits.test |
+| G1 | H C | Work on beta, keep history, no force-push, main untouched | Verified | git log, remote refs |
+
+## Missing or unconfirmed
+- Everything that appears only in the original specification.
+- The README calls "Claimcode" a working name whose availability was never checked. Owner decision.
+- Earlier README "not built" items (object storage, collections, PWA, SEO) are not confirmed requirements.
+  History, ZIP and QR from that list are now built.
 
 ## Release rule
-Do not call this a release candidate until U11, S7, P1 and D2 are Verified, D3 and D4 are done on a real host, and the original specification has been checked.
+Do not call this a release candidate until U11 and P2 are Verified, D3 and D4 are done on a real host, and
+the original specification has been reconciled or the owner has accepted this plan in its place.

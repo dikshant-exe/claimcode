@@ -1,7 +1,7 @@
 # Browser tests. Needs: pip install playwright==1.63.0 zxing-cpp==2.3.0 pillow, and a fresh server (npm start).
 # Accessibility checks also run when axe-core is installed (npm install --no-save axe-core@4.11.0).
 # The server allows 20 new shares per 10 minutes per address, so restart it between runs.
-import io, os, re, wave, zipfile
+import io, os, re, shutil, subprocess, wave, zipfile
 import zxingcpp
 from PIL import Image
 from playwright.sync_api import sync_playwright, expect
@@ -65,8 +65,12 @@ with sync_playwright() as p:
     def fire(kind, name):
         a.evaluate('''([kind, name]) => {
           const dt = new DataTransfer(); dt.items.add(new File(['dropped'], name, {type: 'text/plain'}));
-          const e = kind === 'paste' ? new ClipboardEvent('paste', {clipboardData: dt, bubbles: true, cancelable: true})
-                                     : new DragEvent(kind, {dataTransfer: dt, bubbles: true, cancelable: true});
+          let e;
+          if (kind === 'paste') {
+            // Firefox drops files from a script-made ClipboardEvent, so attach the data to the event directly.
+            e = new Event('paste', {bubbles: true, cancelable: true});
+            Object.defineProperty(e, 'clipboardData', {value: dt});
+          } else e = new DragEvent(kind, {dataTransfer: dt, bubbles: true, cancelable: true});
           document.body.dispatchEvent(e);
         }''', [kind, name])
     a.click('#tab-history'); fire('dragenter', 'drop.txt'); expect(a.locator('#overlay')).to_be_visible(); fire('drop', 'drop.txt')
@@ -81,8 +85,8 @@ with sync_playwright() as p:
     NOTE = 'hello <img src=x onerror=window.pwned=1>\nsee https://example.com/a. and javascript:alert(1)'
     a.locator('#items textarea').first.fill(NOTE)
     a.click('#addText'); a.locator('#items textarea').nth(1).fill('second note')
-    a.set_input_files('#files', [f('dot.png', PNG, 'image/png'), f('data.csv', CSV, 'text/csv'), f('data.csv', b'other', 'text/csv')])
-    expect(a.locator('.thumb img')).to_have_count(1); expect(a.locator('#meter')).to_contain_text('5 of 30')
+    a.set_input_files('#files', [f('dot.png', PNG, 'image/png'), f('data.csv', CSV, 'text/csv'), f('data.csv', b'other', 'text/csv'), f('नोट.txt', 'नमस्ते'.encode())])
+    expect(a.locator('.thumb img')).to_have_count(1); expect(a.locator('#meter')).to_contain_text('6 of 30')
     a.fill('#label', 'Office handover'); axe(a, 'composer'); fits(a, 'composer')
 
     # Create: ticket, QR, copy, new share
@@ -104,7 +108,7 @@ with sync_playwright() as p:
     r.fill('#code', f'{U}/#{code.lower()}'); expect(r.locator('#code')).to_have_value(code)
     r.press('#code', 'Enter'); expect(r.locator('#pwbox')).to_be_visible(); expect(r.locator('#getError')).to_contain_text('protected')
     receive(r, code, 'bad'); expect(r.locator('#getError')).to_contain_text('not the correct password'); axe(r, 'password error')
-    receive(r, code, 'pw1'); expect(r.locator('.got')).to_have_count(5); assert '#' not in r.url
+    receive(r, code, 'pw1'); expect(r.locator('.got')).to_have_count(6); assert '#' not in r.url
     expect(r.locator('.got pre').first).to_contain_text('<img src=x'); assert r.evaluate('window.pwned') is None
     expect(r.locator('.got pre a')).to_have_count(1); expect(r.locator('.got pre a')).to_have_attribute('href', 'https://example.com/a')
     assert r.eval_on_selector('.preview img', 'i => i.naturalWidth') == 40
@@ -114,7 +118,9 @@ with sync_playwright() as p:
     assert d.value.suggested_filename == 'dot.png' and open(d.value.path(), 'rb').read() == PNG
     with r.expect_download() as d: r.click('text=Download all as ZIP')
     z = zipfile.ZipFile(d.value.path()); assert z.testzip() is None
-    assert z.namelist() == ['text-1.txt', 'text-2.txt', 'dot.png', 'data.csv', 'data (2).csv'], z.namelist()
+    assert z.namelist() == ['text-1.txt', 'text-2.txt', 'dot.png', 'data.csv', 'data (2).csv', 'नोट.txt'], z.namelist()
+    assert z.read('नोट.txt').decode() == 'नमस्ते'
+    if shutil.which('unzip'): subprocess.run(['unzip', '-tqq', d.value.path()], check=True)
     assert z.read('dot.png') == PNG and z.read('data.csv') == CSV and z.read('data (2).csv') == b'other' and z.read('text-1.txt').decode() == NOTE
     with r.expect_download() as d: r.locator('text=Save .txt').nth(1).click()
     assert open(d.value.path()).read() == 'second note'
@@ -182,6 +188,10 @@ with sync_playwright() as p:
     # Storage blocked: sharing still works
     bctx = context(); bctx.add_init_script('Object.defineProperty(window, "localStorage", {get() { throw new Error("blocked") }})')
     b = open_page(bctx); b.locator('#items textarea').fill('no storage'); create(b)
+
+    # Unknown address
+    lost = open_page(context(320), 'missing-page'); expect(lost.locator('h1')).to_have_text('Nothing here.'); fits(lost, '404'); axe(lost, '404')
+    lost.click('text=Go to Claimcode'); expect(lost.locator('#workspace')).to_be_visible()
 
     # Layout and accessibility at each width, in both themes
     for scheme in ('light', 'dark'):

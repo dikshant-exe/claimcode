@@ -28,7 +28,7 @@ function createApp({db:file=':memory:',now=Date.now,trustProxy=false,quota=500e6
   const count=(k,win)=>{let h=/** @type {{n:number,until:number}} */(hits.get(k));if(!h||now()>h.until)hits.set(k,h={n:0,until:now()+win});return h};
   const sweep=()=>{try{db.prepare('DELETE FROM shares WHERE expires<=?').run(now())}catch(e){console.error('cleanup failed:',e.message)}for(const[k,h]of hits)if(now()>h.until)hits.delete(k)};
   const timer=setInterval(sweep,60000);timer.unref();
-  const send=(res,status,body,type='application/json')=>{res.writeHead(status,{'Content-Type':type,'Cache-Control':res.getHeader('Cache-Control')||'no-store','X-Content-Type-Options':'nosniff','Referrer-Policy':'no-referrer','X-Frame-Options':'DENY','X-Robots-Tag':type.startsWith('text/html')?'all':'noindex','Content-Security-Policy':"default-src 'self'; img-src 'self' data:; media-src data:; frame-ancestors 'none'; base-uri 'none'"});res.end(type==='application/json'?JSON.stringify(body):body)};
+  const send=(res,status,body,type='application/json')=>{res.writeHead(status,{'Content-Type':type,'Cache-Control':res.getHeader('Cache-Control')||'no-store','X-Content-Type-Options':'nosniff','Referrer-Policy':'no-referrer','X-Frame-Options':'DENY','X-Robots-Tag':type.startsWith('text/html')&&status===200?'all':'noindex','Content-Security-Policy':"default-src 'self'; img-src 'self' data:; media-src data:; frame-ancestors 'none'; base-uri 'none'; form-action 'self'",'Cross-Origin-Opener-Policy':'same-origin','Cross-Origin-Resource-Policy':'same-origin','Permissions-Policy':'camera=(), microphone=(), geolocation=()'});res.end(type==='application/json'?JSON.stringify(body):body)};
   const read=(req,limit)=>new Promise((ok,no)=>{const c=[];let n=0;const t=setTimeout(()=>fail(408),uploadMs);
     const fail=e=>{clearTimeout(t);req.removeAllListeners('data');req.resume();no(e)};
     req.on('data',d=>{n+=d.length;if(n>limit)fail(413);else c.push(d)});
@@ -38,6 +38,8 @@ function createApp({db:file=':memory:',now=Date.now,trustProxy=false,quota=500e6
   const files=Object.fromEntries([['index.html','text/html; charset=utf-8'],['app.js','text/javascript'],['theme.js','text/javascript'],['zip.js','text/javascript'],['vendor/qrcode.js','text/javascript'],['style.css','text/css'],['favicon.svg','image/svg+xml'],['fonts/bricolage.woff2','font/woff2'],['fonts/instrument.woff2','font/woff2']].map(([f,t])=>['/'+(f==='index.html'?'':f),[f,t]]));
   const server=http.createServer(async(req,res)=>{try{
     if((req.method==='GET'||req.method==='HEAD')&&files[String(req.url).split('?')[0]]){const[f,t]=files[String(req.url).split('?')[0]];if(t==='font/woff2')res.setHeader('Cache-Control','public, max-age=604800');return send(res,200,fs.readFileSync(path.join(__dirname,'public',f)),t)}
+    // A mistyped address in a browser gets a page with a way back, not raw JSON.
+    if((req.method==='GET'||req.method==='HEAD')&&String(req.headers.accept).includes('text/html'))return send(res,404,fs.readFileSync(path.join(__dirname,'public','404.html')),'text/html; charset=utf-8');
     if(req.method!=='POST'||!/^application\/json/.test(req.headers['content-type']||''))return send(res,404,{error:'Not found'});
     const ip=netKey(String((trustProxy&&String(req.headers['x-forwarded-for']||'').split(',').pop()?.trim())||req.socket.remoteAddress));
     let b;

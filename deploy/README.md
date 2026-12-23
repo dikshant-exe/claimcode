@@ -1,0 +1,22 @@
+# Deploying Claimcode
+
+Needs a Linux server with Node 22.24.0 or a later security release, nginx, a domain and a persistent disk.
+These steps have **not** yet been run on a real host.
+
+1. Copy the repository to `/opt/claimcode`. Check that `/usr/bin/node` exists.
+2. `cp deploy/claimcode.service /etc/systemd/system/ && systemctl enable --now claimcode`
+3. Get a certificate (for example with certbot), put your domain and certificate paths in
+   `deploy/nginx.conf`, include it from nginx's `http` block and reload.
+4. Check: `curl -I https://your-domain/` returns 200, and port 3000 is not reachable from outside.
+
+## Before opening it to people
+- Load test on the server, against a throwaway database: `node scripts/load.mjs http://127.0.0.1:3000`
+- Share and open a file from a real phone, scanning the QR code with its camera.
+- Point an uptime monitor at `HEAD /`.
+- Logs: `journalctl -u claimcode`. They contain error messages, not shared content.
+
+## Data and updates
+- Shares are temporary. Backups would keep content after it was meant to be deleted, so don't back up
+  the database unless you also tell users.
+- Update: replace the files and `systemctl restart claimcode`. Requests in flight get 10 seconds to finish.
+- Roll back: put the previous files back. The database stays readable by earlier versions since `aafae36`.

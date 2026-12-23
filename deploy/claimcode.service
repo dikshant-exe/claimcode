@@ -1,0 +1,24 @@
+# /etc/systemd/system/claimcode.service
+[Unit]
+Description=Claimcode
+After=network.target
+
+[Service]
+# A dedicated unprivileged user is created for the service.
+DynamicUser=yes
+# The database lives in /var/lib/claimcode and survives restarts.
+StateDirectory=claimcode
+UMask=0077
+WorkingDirectory=/opt/claimcode
+Environment=HOST=127.0.0.1 PORT=3000 TRUST_PROXY=1 DB_PATH=/var/lib/claimcode/clipboard.db
+ExecStart=/usr/bin/node server.js
+Restart=on-failure
+TimeoutStopSec=15
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+
+[Install]
+WantedBy=multi-user.target

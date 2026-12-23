@@ -42,6 +42,7 @@ small,.hint,.meter{font-size:.875rem}
 .btn.big{min-height:54px;font-size:1.05rem;width:100%}
 .btn:disabled{opacity:.5;cursor:default;transform:none}
 header .btn{margin-left:4px}
+.hero .btn{text-decoration:none;margin-top:12px}
 .actions{display:flex;flex-wrap:wrap;gap:8px}
 
 input:not([type=radio],[type=checkbox],[type=file]),textarea{width:100%;min-width:0;border:1px solid var(--edge);border-radius:var(--r);background:var(--surface);color:var(--ink);font:inherit;padding:11px 13px;min-height:46px}

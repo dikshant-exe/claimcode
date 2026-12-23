@@ -26,3 +26,10 @@ test('status input is bounded and rate limited',async t=>{const api=await start(
   assert.equal((await api('status',{shares:'x'})).status,400);
   assert.equal((await api('status',{shares:Array(31).fill({})})).status,400);
   let r;for(let i=0;i<30;i++)r=await api('status',{shares:[]});assert.equal(r.status,429)});
+test('security headers are sent and other sites cannot post forms',async t=>{const api=await start(t),h=(await fetch(api.base+'/')).headers;
+  assert.match(h.get('content-security-policy'),/default-src 'self'.*frame-ancestors 'none'.*form-action 'self'/);
+  assert.equal(h.get('cross-origin-resource-policy'),'same-origin');assert.equal(h.get('cross-origin-opener-policy'),'same-origin');assert.equal(h.get('access-control-allow-origin'),null);
+  for(const type of ['text/plain','application/x-www-form-urlencoded','multipart/form-data'])assert.equal((await fetch(api.base+'/api/shares',{method:'POST',headers:{'Content-Type':type},body:JSON.stringify({items})})).status,404,type)});
+test('a mistyped address gets a page; other clients get JSON',async t=>{const api=await start(t);
+  const page=await fetch(api.base+'/nope',{headers:{accept:'text/html'}});assert.equal(page.status,404);assert.match(await page.text(),/Nothing here/);assert.equal(page.headers.get('x-robots-tag'),'noindex');
+  const other=await fetch(api.base+'/nope');assert.equal(other.status,404);assert.deepEqual(await other.json(),{error:'Not found'})});

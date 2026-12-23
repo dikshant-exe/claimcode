@@ -38,3 +38,6 @@ test('storage checks and cleanup use indexes, not the stored content',async t=>{
   const used='SELECT COALESCE(SUM(LENGTH(CAST(items AS BLOB))),0) n, COUNT(*) c FROM shares';
   assert.match(plan(used),/COVERING INDEX shares_usage/);assert.match(plan(used+" WHERE src='a'"),/SEARCH shares USING COVERING INDEX shares_usage/);
   assert.match(plan('DELETE FROM shares WHERE expires<=1'),/INDEX shares_expiry/)});
+test('share creation is limited to 20 per 10 minutes per network',async t=>{let time=0;const api=await start(t,{now:()=>time});
+  for(let i=0;i<20;i++)assert.equal((await api('shares',{items})).status,201);
+  assert.equal((await api('shares',{items})).status,429);time=600001;assert.equal((await api('shares',{items})).status,201)});
