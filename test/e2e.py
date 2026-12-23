@@ -31,7 +31,8 @@ with sync_playwright() as p:
         g.on('dialog', lambda d: d.accept()); g.goto(U + '/' + path); return g
     def axe(g, what):
         if not AXE: return
-        g.wait_for_timeout(450)  # let entrance animations finish before measuring contrast
+        # Contrast is only meaningful once entrance fades have finished; a slow runner can take longer than a fixed pause.
+        g.evaluate('Promise.all(document.getAnimations().map(a => a.finished.catch(() => {})))')
         g.evaluate(AXE)
         bad = g.evaluate('axe.run().then(r => r.violations.map(v => v.id + " " + v.nodes.map(n => n.target.join()).join(";")))')
         assert not bad, (what, bad)
