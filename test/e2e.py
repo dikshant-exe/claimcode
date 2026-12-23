@@ -170,7 +170,7 @@ with sync_playwright() as p:
     m = open_page(sctx); m.set_input_files('#files', [f('beep.wav', WAV, 'audio/wav')]); heard = create(m)
     m.get_by_role('button', name='Share…').click(); assert m.evaluate('shared') == [{'title': 'Claimcode', 'url': f'{U}/#{heard}'}]
     receive(m, heard); expect(m.locator('.got audio')).to_be_visible(); fits(m, 'audio')
-    m.wait_for_function('document.querySelector(".got audio").duration === 0.5'); axe(m, 'audio')
+    expect(m.locator('.got audio')).to_have_js_property('duration', 0.5); axe(m, 'audio')
 
     # Touch input on a phone-sized screen (Firefox has no mobile emulation)
     if BROWSER != 'firefox':
