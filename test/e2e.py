@@ -1,7 +1,7 @@
 # Browser tests. Needs: pip install playwright==1.63.0 zxing-cpp==2.3.0 pillow, and a fresh server (npm start).
 # Accessibility checks also run when axe-core is installed (npm install --no-save axe-core@4.11.0).
 # The server allows 20 new shares per 10 minutes per address, so restart it between runs.
-import base64, io, os, re, zipfile
+import io, os, re, wave, zipfile
 import zxingcpp
 from PIL import Image
 from playwright.sync_api import sync_playwright, expect
@@ -11,13 +11,20 @@ AXE = 'node_modules/axe-core/axe.min.js'
 AXE = open(AXE).read() if os.path.exists(AXE) else None
 buf = io.BytesIO(); Image.new('RGB', (40, 24), '#c33').save(buf, 'PNG'); PNG = buf.getvalue()
 CSV = b'a,b\n1,2\n'
+BROWSER = os.environ.get('BROWSER_NAME', 'chromium')
+wav = io.BytesIO()
+with wave.open(wav, 'wb') as w: w.setnchannels(1); w.setsampwidth(2); w.setframerate(8000); w.writeframes(b'\0\0' * 4000)
+WAV = wav.getvalue()
 def f(name, data, mime='text/plain'): return {'name': name, 'mimeType': mime, 'buffer': data}
 
+# Only Chromium lets a test read the clipboard back.
+CLIPBOARD = BROWSER == 'chromium' and U.startswith('http://localhost')
+
 with sync_playwright() as p:
-    browser = p.chromium.launch(); errors = []
+    browser = getattr(p, BROWSER).launch(); errors = []
     def context(w=1280, scheme='light', **kw):
         c = browser.new_context(viewport={'width': w, 'height': 900}, color_scheme=scheme, accept_downloads=True, ignore_https_errors=True, **kw)
-        if U.startswith('http://localhost'): c.grant_permissions(['clipboard-read', 'clipboard-write'], origin=U)
+        if CLIPBOARD: c.grant_permissions(['clipboard-read', 'clipboard-write'], origin=U)
         return c
     def open_page(c, path=''):
         g = c.new_page(); g.on('pageerror', lambda e: errors.append(str(e)))
@@ -84,7 +91,7 @@ with sync_playwright() as p:
     a.wait_for_timeout(500)
     found = zxingcpp.read_barcodes(Image.open(io.BytesIO(a.locator('.qr').screenshot())))
     assert [r.text for r in found] == [f'{U}/#{code}'], found
-    if U.startswith('http://localhost'):
+    if CLIPBOARD:
         a.click('text=Copy link'); expect(a.locator('#msg')).to_have_text('Link copied.'); assert clip(a) == f'{U}/#{code}'
         a.click('text=Copy code'); expect(a.locator('#msg')).to_have_text('Code copied.'); assert clip(a) == code
     axe(a, 'ticket'); fits(a, 'ticket')
@@ -111,7 +118,7 @@ with sync_playwright() as p:
     assert z.read('dot.png') == PNG and z.read('data.csv') == CSV and z.read('data (2).csv') == b'other' and z.read('text-1.txt').decode() == NOTE
     with r.expect_download() as d: r.locator('text=Save .txt').nth(1).click()
     assert open(d.value.path()).read() == 'second note'
-    if U.startswith('http://localhost'):
+    if CLIPBOARD:
         r.click('text=Copy all text'); expect(r.locator('#msg')).to_contain_text('All text copied'); assert clip(r) == NOTE + '\n\nsecond note'
         r.locator('.got').nth(1).get_by_role('button', name='Copy').click(); expect(r.locator('#msg')).to_have_text('Copied.'); assert clip(r) == 'second note'
     axe(r, 'result'); fits(r, 'result')
@@ -152,6 +159,19 @@ with sync_playwright() as p:
     a.click('#cancel'); expect(a.locator('#sendError')).to_contain_text('cancelled'); expect(a.locator('#make')).to_be_enabled()
     expect(a.locator('#items textarea')).to_have_value('unsent draft'); held[0].abort(); a.unroute('**/api/shares')
 
+    # Audio preview loads and can be played; the device share sheet gets the link
+    sctx = context(390); sctx.add_init_script('window.shared = []; Object.defineProperty(navigator, "share", {value: d => { shared.push(d); return Promise.resolve() }})')
+    m = open_page(sctx); m.set_input_files('#files', [f('beep.wav', WAV, 'audio/wav')]); heard = create(m)
+    m.get_by_role('button', name='Share…').click(); assert m.evaluate('shared') == [{'title': 'Claimcode', 'url': f'{U}/#{heard}'}]
+    receive(m, heard); expect(m.locator('.got audio')).to_be_visible(); fits(m, 'audio')
+    m.wait_for_function('document.querySelector(".got audio").duration === 0.5'); axe(m, 'audio')
+
+    # Touch input on a phone-sized screen (Firefox has no mobile emulation)
+    if BROWSER != 'firefox':
+        tctx = browser.new_context(viewport={'width': 390, 'height': 844}, has_touch=True, is_mobile=True, ignore_https_errors=True)
+        ph = open_page(tctx); ph.tap('#tab-receive'); ph.locator('#code').fill(heard); ph.tap('#open')
+        expect(ph.locator('.got')).to_have_count(1); fits(ph, 'touch')
+
     # History saved by the previous version still lists and revokes
     a.evaluate("localStorage.recent = JSON.stringify([{code: 'ABCDE23456', owner: 'x', expires: Date.now() + 60000}])")
     a.click('#tab-history'); expect(rows).to_have_count(1); expect(rows).to_contain_text('ABCDE-23456'); a.click('#tab-send')
@@ -172,5 +192,5 @@ with sync_playwright() as p:
                 if w in (390, 1280): axe(g, (scheme, w, tab))
             c.close()
     assert not errors, errors
-    print('E2E PASS' + ('' if AXE else ' (accessibility checks skipped: axe-core not installed)'))
+    print(f'E2E PASS ({BROWSER})' + ('' if AXE else ' (accessibility checks skipped: axe-core not installed)'))
     browser.close()

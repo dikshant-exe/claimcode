@@ -28,7 +28,7 @@ function createApp({db:file=':memory:',now=Date.now,trustProxy=false,quota=500e6
   const count=(k,win)=>{let h=/** @type {{n:number,until:number}} */(hits.get(k));if(!h||now()>h.until)hits.set(k,h={n:0,until:now()+win});return h};
   const sweep=()=>{try{db.prepare('DELETE FROM shares WHERE expires<=?').run(now())}catch(e){console.error('cleanup failed:',e.message)}for(const[k,h]of hits)if(now()>h.until)hits.delete(k)};
   const timer=setInterval(sweep,60000);timer.unref();
-  const send=(res,status,body,type='application/json')=>{res.writeHead(status,{'Content-Type':type,'Cache-Control':res.getHeader('Cache-Control')||'no-store','X-Content-Type-Options':'nosniff','Referrer-Policy':'no-referrer','X-Frame-Options':'DENY','X-Robots-Tag':type.startsWith('text/html')?'all':'noindex','Content-Security-Policy':"default-src 'self'; img-src 'self' data:; frame-ancestors 'none'; base-uri 'none'"});res.end(type==='application/json'?JSON.stringify(body):body)};
+  const send=(res,status,body,type='application/json')=>{res.writeHead(status,{'Content-Type':type,'Cache-Control':res.getHeader('Cache-Control')||'no-store','X-Content-Type-Options':'nosniff','Referrer-Policy':'no-referrer','X-Frame-Options':'DENY','X-Robots-Tag':type.startsWith('text/html')?'all':'noindex','Content-Security-Policy':"default-src 'self'; img-src 'self' data:; media-src data:; frame-ancestors 'none'; base-uri 'none'"});res.end(type==='application/json'?JSON.stringify(body):body)};
   const read=(req,limit)=>new Promise((ok,no)=>{const c=[];let n=0;const t=setTimeout(()=>fail(408),uploadMs);
     const fail=e=>{clearTimeout(t);req.removeAllListeners('data');req.resume();no(e)};
     req.on('data',d=>{n+=d.length;if(n>limit)fail(413);else c.push(d)});

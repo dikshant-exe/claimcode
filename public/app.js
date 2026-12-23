@@ -405,6 +405,8 @@ function linked(text) {
   return pre;
 }
 const TEXTFILE = /\.(txt|md|csv|tsv|json|log|js|ts|py|java|c|cpp|h|css|html|xml|yml|yaml|toml|sh|sql)$/i;
+// Formats browsers commonly play. Anything else is offered as a download only.
+const AUDIO = /^audio\/(mpeg|mp4|ogg|wav|x-wav|webm|aac|flac)$/, VIDEO = /^video\/(mp4|webm|ogg|quicktime)$/;
 function viewImage(src, alt) {
   const img = $('#viewer img');
   img.src = src;
@@ -429,6 +431,8 @@ function card(item, n) {
   if (RASTER.test(item.type)) {
     const src = `data:${item.type};base64,${item.data}`;
     box.append(el('button', { type: 'button', className: 'preview', ariaLabel: 'Enlarge ' + item.name, onclick: () => viewImage(src, item.name) }, el('img', { src, alt: item.name })));
+  } else if (AUDIO.test(item.type) || VIDEO.test(item.type)) {
+    box.append(el(AUDIO.test(item.type) ? 'audio' : 'video', { controls: true, preload: 'metadata', src: `data:${item.type};base64,${item.data}`, ariaLabel: 'Play ' + item.name }));
   } else if (TEXTFILE.test(item.name)) {
     const head = new TextDecoder().decode(bytes.slice(0, 4000));
     box.append(el('details', {}, el('summary', { textContent: bytes.length > 4000 ? 'Preview the beginning' : 'Preview' }), el('pre', { textContent: head, tabIndex: 0 })));
