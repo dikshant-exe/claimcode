@@ -1,4 +1,4 @@
-const http=require('node:http'),fs=require('node:fs'),path=require('node:path'),crypto=require('node:crypto');
+const http=require('node:http'),fs=require('node:fs'),path=require('node:path'),crypto=require('node:crypto'),net=require('node:net');
 const {DatabaseSync}=require('node:sqlite');
 const A='23456789ABCDEFGHJKMNPQRSTUVWXYZ';
 const LIMIT=14e6, MAXFILES=10e6;
@@ -7,14 +7,19 @@ const str=v=>typeof v==='string'?v:'';
 const norm=c=>str(c).toUpperCase().replace(/[^A-Z0-9]/g,'');
 const code=()=>Array.from({length:10},()=>A[crypto.randomInt(A.length)]).join('');
 const hashPw=(p,s)=>crypto.scryptSync(p,s,32);
-function createApp({db:file=':memory:',now=Date.now,trustProxy=false,quota=500e6,perAddr=50e6,maxShares=1000,maxUploads=4,maxInflight=40e6,maxDownloads=8,uploadMs=30000}={}){
+// Limits apply per network. One IPv6 customer usually holds a whole /64, so count that as one.
+const netKey=ip=>{const v4=ip.replace(/^::ffff:(?=\d+\.)/i,'');if(!net.isIPv6(v4))return v4;
+  const[head,tail]=v4.split('%')[0].split('::'),a=head?head.split(':'):[],b=tail?tail.split(':'):[];
+  const all=tail===undefined?a:[...a,...Array(Math.max(0,8-a.length-b.length)).fill('0'),...b];
+  return all.slice(0,4).map(g=>parseInt(g,16).toString(16)).join(':')+'::/64'};
+function createApp({db:file=':memory:',now=Date.now,trustProxy=false,quota=500e6,perAddr=50e6,maxShares=1000,maxUploads=4,maxInflight=40e6,maxDownloads=8,addrDownloads=4,uploadMs=30000}={}){
   const db=new DatabaseSync(file);
   db.exec('PRAGMA busy_timeout=2000');
   if(/** @type {any} */(db.prepare('PRAGMA auto_vacuum').get()).auto_vacuum!==1)db.exec('PRAGMA auto_vacuum=FULL;VACUUM');
   db.exec('CREATE TABLE IF NOT EXISTS shares(id TEXT PRIMARY KEY,items TEXT,expires INTEGER,salt BLOB,pw BLOB,once INTEGER,owner TEXT)');
   if(!db.prepare('PRAGMA table_info(shares)').all().some(c=>c.name==='src'))db.exec("ALTER TABLE shares ADD COLUMN src TEXT NOT NULL DEFAULT ''");
   db.exec('PRAGMA secure_delete=ON');
-  let inflight=0,downloads=0;const uploading=new Map();
+  let inflight=0,downloads=0;const uploading=new Map(),fetching=new Map();
   /** @type {Map<string,{n:number,until:number}>} */
   const hits=new Map();
   const count=(k,win)=>{let h=/** @type {{n:number,until:number}} */(hits.get(k));if(!h||now()>h.until)hits.set(k,h={n:0,until:now()+win});return h};
@@ -31,7 +36,7 @@ function createApp({db:file=':memory:',now=Date.now,trustProxy=false,quota=500e6
   const server=http.createServer(async(req,res)=>{try{
     if((req.method==='GET'||req.method==='HEAD')&&files[String(req.url).split('?')[0]]){const[f,t]=files[String(req.url).split('?')[0]];if(t==='font/woff2')res.setHeader('Cache-Control','public, max-age=604800');return send(res,200,fs.readFileSync(path.join(__dirname,'public',f)),t)}
     if(req.method!=='POST'||!/^application\/json/.test(req.headers['content-type']||''))return send(res,404,{error:'Not found'});
-    const ip=String((trustProxy&&String(req.headers['x-forwarded-for']||'').split(',').pop()?.trim())||req.socket.remoteAddress);
+    const ip=netKey(String((trustProxy&&String(req.headers['x-forwarded-for']||'').split(',').pop()?.trim())||req.socket.remoteAddress));
     let b;
     if(req.url==='/api/shares'){
       const len=Number(req.headers['content-length']),mine=uploading.get(ip)||0;
@@ -65,7 +70,7 @@ function createApp({db:file=':memory:',now=Date.now,trustProxy=false,quota=500e6
         else if(own.n+bytes>perAddr)full=[429,'You have too much stored. Revoke a share or wait for one to expire.'];
         else db.prepare('INSERT INTO shares VALUES(?,?,?,?,?,?,?,?)').run(sha(k),json,expires,salt,hash,b.once?1:0,sha(owner),src);
         db.exec('COMMIT');
-      }catch(e){db.exec('ROLLBACK');throw e}
+      }catch(e){try{db.exec('ROLLBACK')}catch{/* SQLite already rolled back; keep the first error */}throw e}
       if(full)return send(res,full[0],{error:full[1]});
       return send(res,201,{code:k,owner,expires});
     }
@@ -75,8 +80,9 @@ function createApp({db:file=':memory:',now=Date.now,trustProxy=false,quota=500e6
       if(!r){f.n++;return send(res,404,{error:'No clipboard found. Check the code; it may have expired.'})}
       const g=count('p'+id,900000);if(r.pw&&g.n>=20)return send(res,429,{error:'Too many password attempts. Try again in 15 minutes.'});
       if(r.pw&&!(typeof b.password==='string'&&crypto.timingSafeEqual(hashPw(b.password.slice(0,100),r.salt),r.pw))){if(b.password){f.n++;g.n++}return send(res,401,{error:'Enter the correct password.',password:true})}
-      if(downloads>=maxDownloads)return busy(res,'The server is busy. Try again shortly.');
-      downloads++;res.once('close',()=>downloads--);res.setTimeout(60000,()=>res.destroy());
+      const mine=fetching.get(ip)||0;
+      if(downloads>=maxDownloads||mine>=addrDownloads)return busy(res,'The server is busy. Try again shortly.');
+      downloads++;fetching.set(ip,mine+1);res.once('close',()=>{downloads--;const left=fetching.get(ip)-1;if(left)fetching.set(ip,left);else fetching.delete(ip)});res.setTimeout(60000,()=>res.destroy());
       if(r.once&&!db.prepare('DELETE FROM shares WHERE id=?').run(id).changes)return send(res,404,{error:'Already retrieved.'});
       return send(res,200,{items:JSON.parse(r.items),expires:r.expires,once:!!r.once});
     }
@@ -97,5 +103,10 @@ function createApp({db:file=':memory:',now=Date.now,trustProxy=false,quota=500e6
   server.on('close',()=>{clearInterval(timer);db.close()});
   return server;
 }
-module.exports={createApp};
-if(require.main===module)createApp({db:process.env.DB_PATH||'clipboard.db',trustProxy:process.env.TRUST_PROXY==='1'}).listen(Number(process.env.PORT||3000),process.env.HOST||undefined,()=>console.log('http://localhost:'+(process.env.PORT||3000)));
+module.exports={createApp,netKey};
+if(require.main===module){
+  const server=createApp({db:process.env.DB_PATH||'clipboard.db',trustProxy:process.env.TRUST_PROXY==='1'});
+  server.listen(Number(process.env.PORT||3000),process.env.HOST||undefined,()=>console.log('http://localhost:'+(process.env.PORT||3000)));
+  // Finish requests in flight on stop or restart, but never hang: 10 seconds at most.
+  for(const signal of ['SIGTERM','SIGINT'])process.once(signal,()=>{server.close(()=>process.exit(0));server.closeIdleConnections();setTimeout(()=>process.exit(0),10000).unref()});
+}

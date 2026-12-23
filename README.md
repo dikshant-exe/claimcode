@@ -22,14 +22,15 @@ public/ (plain HTML, CSS, JS; no build step) calls server.js (Node http), which 
 ## Limits (server.js defaults)
 - Per share: 30 items, 10 MB of files, 14 MB request body. Other requests: 4 KB.
 - Stored: 500 MB of share data and 1,000 shares in total; 50 MB per address. SQLite file overhead is extra.
-- Uploads: 4 at once, 2 per address, 40 MB in progress, 30 s each. Downloads: 8 at once.
+- Uploads: 4 at once, 2 per address, 40 MB in progress, 30 s each. Downloads: 8 at once, 4 per address.
+- An "address" is one IPv4 address or one IPv6 /64 network.
 - Per address: 20 share requests per 10 minutes, 10 failed retrievals per minute. Per share: 20 wrong passwords per 15 minutes.
 
 ## Security limitations
 - No HTTPS of its own; put it behind a TLS proxy and use one instance.
 - Not encrypted at rest or end to end. No malware scanning.
 - A few addresses can occupy every upload or download slot; many addresses can fill storage.
-- Address limits treat each IPv6 address separately, and shared networks share a limit.
+- People behind one shared address or network share its limits.
 - Password hashing blocks the event loop briefly. Rate limits reset on restart.
 - An open-once share is lost if the response never arrives.
 - Revoke tokens, share names and file names are kept in the sender's localStorage.

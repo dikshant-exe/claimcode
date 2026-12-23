@@ -64,9 +64,9 @@ It may omit requirements. When the original specification is available, check ev
 | S2 | 50 MB per address, 500 MB and 1,000 shares total, transactional | Verified | limits.test |
 | S3 | 4 uploads (2 per address), 40 MB in progress, 30 s | Verified | limits.test |
 | S4 | 8 downloads at once | Verified | limits.test |
-| S5 | A few addresses cannot occupy all slots | Partial | uploads limited per address; downloads are not |
-| S6 | Several addresses cannot fill storage | Partial | per-address cap only; each IPv6 address counts separately |
-| S7 | Cleanup and save failures are safe | Partial | one save-failure test |
+| S5 | A few addresses cannot occupy all slots | Partial | uploads 2 and downloads 4 per network (reliability.test); two networks can still fill uploads |
+| S6 | Several addresses cannot fill storage | Partial | per-network cap, IPv6 counted per /64 (reliability.test); ten networks can still fill 500 MB |
+| S7 | Cleanup and save failures are safe | Verified | reliability.test: failed cleanup, failed open-once delete, failed save |
 | S8 | Server validation is authoritative; bad input is not a 500 | Verified | regress.test |
 | S9 | No script injection from shared content | Verified | e2e |
 | S10 | Rate limits survive restart | Todo | accepted limitation for one instance unless the owner wants it |
@@ -79,7 +79,7 @@ It may omit requirements. When the original specification is available, check ev
 | P1 | Server stays responsive with storage full | Partial | about 0.1 s stall per new share measured |
 | P2 | GitHub Actions passes on the repository | Verified | run on bc4c89a |
 | D1 | HTTPS reverse proxy with connection limits | Partial | nginx tested locally with a self-signed certificate |
-| D2 | Runs as a service and stops cleanly | Todo | |
+| D2 | Runs as a service and stops cleanly | Partial | clean stop verified (reliability.test); service file comes in M4 |
 | D3 | Load test on the real host | Blocked | no host |
 | D4 | Real certificate, persistent disk, real phone check | Blocked | no host or domain |
 | D5 | Single instance | Verified | documented design limit |
