@@ -76,7 +76,7 @@ It may omit requirements. When the original specification is available, check ev
 ### Performance, delivery and deployment (H, C)
 | ID | Requirement and acceptance | Status | Evidence / gap |
 |---|---|---|---|
-| P1 | Server stays responsive with storage full | Partial | about 0.1 s stall per new share measured |
+| P1 | Server stays responsive with storage full | Verified | with 493 MB stored, a small share took 150-166 ms before and 2-4 ms after on the test machine; reliability.test checks the query plans |
 | P2 | GitHub Actions passes on the repository | Verified | run on bc4c89a |
 | D1 | HTTPS reverse proxy with connection limits | Partial | nginx tested locally with a self-signed certificate |
 | D2 | Runs as a service and stops cleanly | Partial | clean stop verified (reliability.test); service file comes in M4 |

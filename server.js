@@ -18,6 +18,9 @@ function createApp({db:file=':memory:',now=Date.now,trustProxy=false,quota=500e6
   if(/** @type {any} */(db.prepare('PRAGMA auto_vacuum').get()).auto_vacuum!==1)db.exec('PRAGMA auto_vacuum=FULL;VACUUM');
   db.exec('CREATE TABLE IF NOT EXISTS shares(id TEXT PRIMARY KEY,items TEXT,expires INTEGER,salt BLOB,pw BLOB,once INTEGER,owner TEXT)');
   if(!db.prepare('PRAGMA table_info(shares)').all().some(c=>c.name==='src'))db.exec("ALTER TABLE shares ADD COLUMN src TEXT NOT NULL DEFAULT ''");
+  // Without these, each new share reads all stored content while the server waits.
+  // Indexes only: the table is unchanged, so an older version can still open the database.
+  db.exec('CREATE INDEX IF NOT EXISTS shares_expiry ON shares(expires);CREATE INDEX IF NOT EXISTS shares_usage ON shares(src,LENGTH(CAST(items AS BLOB)))');
   db.exec('PRAGMA secure_delete=ON');
   let inflight=0,downloads=0;const uploading=new Map(),fetching=new Map();
   /** @type {Map<string,{n:number,until:number}>} */

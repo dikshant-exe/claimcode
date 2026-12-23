@@ -32,3 +32,9 @@ test('SIGTERM stops the server cleanly',{skip:process.platform==='win32'},async(
   const child=spawn(process.execPath,[path.join(__dirname,'../server.js')],{env:{...process.env,PORT:'0',DB_PATH:path.join(dir,'c.db')}});
   await new Promise(r=>child.stdout.once('data',r));child.kill('SIGTERM');
   assert.equal(await new Promise(r=>child.once('exit',code=>r(code))),0)});
+test('storage checks and cleanup use indexes, not the stored content',async t=>{
+  const file=path.join(fs.mkdtempSync(path.join(os.tmpdir(),'cc-')),'c.db');await start(t,{db:file});const d=new DatabaseSync(file);t.after(()=>d.close());
+  const plan=sql=>d.prepare('EXPLAIN QUERY PLAN '+sql).all().map(r=>r.detail).join();
+  const used='SELECT COALESCE(SUM(LENGTH(CAST(items AS BLOB))),0) n, COUNT(*) c FROM shares';
+  assert.match(plan(used),/COVERING INDEX shares_usage/);assert.match(plan(used+" WHERE src='a'"),/SEARCH shares USING COVERING INDEX shares_usage/);
+  assert.match(plan('DELETE FROM shares WHERE expires<=1'),/INDEX shares_expiry/)});
