@@ -12,3 +12,12 @@ test('total storage is capped',async t=>{const api=await start(t,{quota:100});as
 test('password guessing is limited per share across addresses',async t=>{const api=await start(t,{trustProxy:true});const c=await api('shares',{items,password:'right'});let r;
   for(let i=0;i<21;i++)r=await api('retrieve',{code:c.code,password:'no'},{'x-forwarded-for':'10.0.0.'+i});assert.equal(r.status,429)});
 test('over 10 MB of files is refused',async t=>{const api=await start(t);assert.equal((await api('shares',{items:[{kind:'file',name:'b',data:Buffer.alloc(10e6+3).toString('base64')}]})).status,413)});
+test('wrong-typed fields are not server errors',async t=>{const api=await start(t),bad={toString:1};
+  assert.equal((await api('retrieve',{code:bad})).status,404);assert.equal((await api('revoke',{code:'a',owner:bad})).status,404);
+  const c=await api('shares',{items:[{kind:'file',name:bad,type:bad,data:''}]});assert.equal((await api('retrieve',c)).items[0].name,'file')});
+test('over-long text says why',async t=>{const api=await start(t);const r=await api('shares',{items:[{kind:'text',text:'a'.repeat(200001)}]});assert.equal(r.status,413);assert.match(r.error,/200,000/)});
+test('HEAD works for uptime checks',async t=>{const api=await start(t);assert.equal((await fetch(api.base+'/',{method:'HEAD'})).status,200)});
+test('a failed save is rolled back and the next save works',async t=>{const{DatabaseSync}=require('node:sqlite'),real=DatabaseSync.prototype.prepare;let fail=true;
+  t.mock.method(DatabaseSync.prototype,'prepare',function(sql){if(fail&&sql.startsWith('INSERT')){fail=false;throw Error('disk full')}return real.call(this,sql)});
+  t.mock.method(console,'error',()=>{});const api=await start(t);
+  assert.equal((await api('shares',{items})).status,500);assert.equal((await api('shares',{items})).status,201)});

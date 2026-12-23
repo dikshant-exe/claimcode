@@ -3,7 +3,8 @@ const {DatabaseSync}=require('node:sqlite');
 const A='23456789ABCDEFGHJKMNPQRSTUVWXYZ';
 const LIMIT=14e6, MAXFILES=10e6;
 const sha=s=>crypto.createHash('sha256').update(s).digest('hex');
-const norm=c=>String(c||'').toUpperCase().replace(/[^A-Z0-9]/g,'');
+const str=v=>typeof v==='string'?v:'';
+const norm=c=>str(c).toUpperCase().replace(/[^A-Z0-9]/g,'');
 const code=()=>Array.from({length:10},()=>A[crypto.randomInt(A.length)]).join('');
 const hashPw=(p,s)=>crypto.scryptSync(p,s,32);
 function createApp({db:file=':memory:',now=Date.now,trustProxy=false,quota=500e6,perAddr=50e6,maxShares=1000,maxUploads=4,maxInflight=40e6,maxDownloads=8,uploadMs=30000}={}){
@@ -28,7 +29,7 @@ function createApp({db:file=':memory:',now=Date.now,trustProxy=false,quota=500e6
   const busy=(res,msg)=>{res.setHeader('Retry-After','10');res.setHeader('Connection','close');send(res,503,{error:msg})};
   const files={'/':['index.html','text/html; charset=utf-8'],'/app.js':['app.js','text/javascript'],'/style.css':['style.css','text/css']};
   const server=http.createServer(async(req,res)=>{try{
-    if(req.method==='GET'&&files[String(req.url).split('?')[0]]){const[f,t]=files[String(req.url).split('?')[0]];return send(res,200,fs.readFileSync(path.join(__dirname,'public',f)),t)}
+    if((req.method==='GET'||req.method==='HEAD')&&files[String(req.url).split('?')[0]]){const[f,t]=files[String(req.url).split('?')[0]];return send(res,200,fs.readFileSync(path.join(__dirname,'public',f)),t)}
     if(req.method!=='POST'||!/^application\/json/.test(req.headers['content-type']||''))return send(res,404,{error:'Not found'});
     const ip=String((trustProxy&&String(req.headers['x-forwarded-for']||'').split(',').pop()?.trim())||req.socket.remoteAddress);
     let b;
@@ -46,8 +47,9 @@ function createApp({db:file=':memory:',now=Date.now,trustProxy=false,quota=500e6
       const c=count('c'+ip,600000);if(++c.n>20)return send(res,429,{error:'Too many shares. Try again later.'});
       const items=b.items;let size=0;
       if(!Array.isArray(items)||!items.length||items.length>30)return send(res,400,{error:'Add 1 to 30 items.'});
-      const clean=items.map(i=>{if(i?.kind==='text'&&typeof i.text==='string'&&i.text&&i.text.length<=200000)return{kind:'text',text:i.text};
-        if(i?.kind==='file'&&typeof i.data==='string'&&/^[A-Za-z0-9+/]*={0,2}$/.test(i.data)){size+=Buffer.byteLength(i.data,'base64');return{kind:'file',name:String(i.name||'file').replace(/[\/\\\x00-\x1f\x7f\u200e\u200f\u202a-\u202e\u2066-\u2069]/g,'_').replace(/^[._]*_|^\.+/,'_').slice(0,120),type:String(i.type||'').slice(0,80),data:i.data}}
+      if(items.some(i=>i?.kind==='text'&&str(i.text).length>200000))return send(res,413,{error:'Each text item is limited to 200,000 characters.'});
+      const clean=items.map(i=>{if(i?.kind==='text'&&typeof i.text==='string'&&i.text)return{kind:'text',text:i.text};
+        if(i?.kind==='file'&&typeof i.data==='string'&&/^[A-Za-z0-9+/]*={0,2}$/.test(i.data)){size+=Buffer.byteLength(i.data,'base64');return{kind:'file',name:(str(i.name)||'file').replace(/[\/\\\x00-\x1f\x7f\u200e\u200f\u202a-\u202e\u2066-\u2069]/g,'_').replace(/^[._]*_|^\.+/,'_').slice(0,120),type:str(i.type).slice(0,80),data:i.data}}
         throw 400});
       if(size>MAXFILES)return send(res,413,{error:'Files are limited to 10 MB in total.'});
       const json=JSON.stringify(clean);
@@ -79,7 +81,7 @@ function createApp({db:file=':memory:',now=Date.now,trustProxy=false,quota=500e6
       return send(res,200,{items:JSON.parse(r.items),expires:r.expires,once:!!r.once});
     }
     if(req.url==='/api/revoke'){
-      const n=db.prepare('DELETE FROM shares WHERE id=? AND owner=?').run(sha(norm(b.code)),sha(String(b.owner))).changes;
+      const n=db.prepare('DELETE FROM shares WHERE id=? AND owner=?').run(sha(norm(b.code)),sha(str(b.owner))).changes;
       return send(res,n?200:404,n?{ok:true}:{error:'Share not found.'});
     }
     send(res,404,{error:'Not found'});
@@ -89,4 +91,4 @@ function createApp({db:file=':memory:',now=Date.now,trustProxy=false,quota=500e6
   return server;
 }
 module.exports={createApp};
-if(require.main===module)createApp({db:process.env.DB_PATH||'clipboard.db',trustProxy:process.env.TRUST_PROXY==='1'}).listen(process.env.PORT||3000,()=>console.log('http://localhost:'+(process.env.PORT||3000)));
+if(require.main===module)createApp({db:process.env.DB_PATH||'clipboard.db',trustProxy:process.env.TRUST_PROXY==='1'}).listen(Number(process.env.PORT||3000),process.env.HOST||undefined,()=>console.log('http://localhost:'+(process.env.PORT||3000)));
