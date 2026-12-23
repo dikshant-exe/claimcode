@@ -20,16 +20,16 @@ function createApp({db:file=':memory:',now=Date.now,trustProxy=false,quota=500e6
   const count=(k,win)=>{let h=/** @type {{n:number,until:number}} */(hits.get(k));if(!h||now()>h.until)hits.set(k,h={n:0,until:now()+win});return h};
   const sweep=()=>{try{db.prepare('DELETE FROM shares WHERE expires<=?').run(now())}catch(e){console.error('cleanup failed:',e.message)}for(const[k,h]of hits)if(now()>h.until)hits.delete(k)};
   const timer=setInterval(sweep,60000);timer.unref();
-  const send=(res,status,body,type='application/json')=>{res.writeHead(status,{'Content-Type':type,'Cache-Control':'no-store','X-Content-Type-Options':'nosniff','Referrer-Policy':'no-referrer','X-Frame-Options':'DENY','X-Robots-Tag':type.startsWith('text/html')?'all':'noindex','Content-Security-Policy':"default-src 'self'; img-src 'self' data:; frame-ancestors 'none'; base-uri 'none'"});res.end(type==='application/json'?JSON.stringify(body):body)};
+  const send=(res,status,body,type='application/json')=>{res.writeHead(status,{'Content-Type':type,'Cache-Control':res.getHeader('Cache-Control')||'no-store','X-Content-Type-Options':'nosniff','Referrer-Policy':'no-referrer','X-Frame-Options':'DENY','X-Robots-Tag':type.startsWith('text/html')?'all':'noindex','Content-Security-Policy':"default-src 'self'; img-src 'self' data:; frame-ancestors 'none'; base-uri 'none'"});res.end(type==='application/json'?JSON.stringify(body):body)};
   const read=(req,limit)=>new Promise((ok,no)=>{const c=[];let n=0;const t=setTimeout(()=>fail(408),uploadMs);
     const fail=e=>{clearTimeout(t);req.removeAllListeners('data');req.resume();no(e)};
     req.on('data',d=>{n+=d.length;if(n>limit)fail(413);else c.push(d)});
     req.on('end',()=>{clearTimeout(t);try{ok(JSON.parse(Buffer.concat(c).toString()))}catch{no(400)}});
     req.on('error',()=>fail(400));req.on('close',()=>{if(!req.complete)fail(400)})});
   const busy=(res,msg)=>{res.setHeader('Retry-After','10');res.setHeader('Connection','close');send(res,503,{error:msg})};
-  const files={'/':['index.html','text/html; charset=utf-8'],'/app.js':['app.js','text/javascript'],'/style.css':['style.css','text/css']};
+  const files=Object.fromEntries([['index.html','text/html; charset=utf-8'],['app.js','text/javascript'],['theme.js','text/javascript'],['zip.js','text/javascript'],['vendor/qrcode.js','text/javascript'],['style.css','text/css'],['favicon.svg','image/svg+xml'],['fonts/bricolage.woff2','font/woff2'],['fonts/instrument.woff2','font/woff2']].map(([f,t])=>['/'+(f==='index.html'?'':f),[f,t]]));
   const server=http.createServer(async(req,res)=>{try{
-    if((req.method==='GET'||req.method==='HEAD')&&files[String(req.url).split('?')[0]]){const[f,t]=files[String(req.url).split('?')[0]];return send(res,200,fs.readFileSync(path.join(__dirname,'public',f)),t)}
+    if((req.method==='GET'||req.method==='HEAD')&&files[String(req.url).split('?')[0]]){const[f,t]=files[String(req.url).split('?')[0]];if(t==='font/woff2')res.setHeader('Cache-Control','public, max-age=604800');return send(res,200,fs.readFileSync(path.join(__dirname,'public',f)),t)}
     if(req.method!=='POST'||!/^application\/json/.test(req.headers['content-type']||''))return send(res,404,{error:'Not found'});
     const ip=String((trustProxy&&String(req.headers['x-forwarded-for']||'').split(',').pop()?.trim())||req.socket.remoteAddress);
     let b;
@@ -79,6 +79,13 @@ function createApp({db:file=':memory:',now=Date.now,trustProxy=false,quota=500e6
       downloads++;res.once('close',()=>downloads--);res.setTimeout(60000,()=>res.destroy());
       if(r.once&&!db.prepare('DELETE FROM shares WHERE id=?').run(id).changes)return send(res,404,{error:'Already retrieved.'});
       return send(res,200,{items:JSON.parse(r.items),expires:r.expires,once:!!r.once});
+    }
+    if(req.url==='/api/status'){
+      // Lets a sender see whether their own shares still exist. Needs the owner token; returns no content.
+      const s=count('s'+ip,60000);if(++s.n>30)return send(res,429,{error:'Too many requests. Wait a minute.'});
+      if(!Array.isArray(b.shares)||b.shares.length>30)return send(res,400,{error:'Invalid request.'});
+      const find=db.prepare('SELECT 1 FROM shares WHERE id=? AND owner=? AND expires>?');
+      return send(res,200,{active:b.shares.map(x=>!!find.get(sha(norm(x?.code)),sha(str(x?.owner)),now()))});
     }
     if(req.url==='/api/revoke'){
       const n=db.prepare('DELETE FROM shares WHERE id=? AND owner=?').run(sha(norm(b.code)),sha(str(b.owner))).changes;

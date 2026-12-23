@@ -1,5 +1,7 @@
 # Claimcode (working name; availability not checked)
-Share text and files with one code. Node 22.13+, no dependencies.
+Share text and files with one code. Node 22.13+, nothing to install.
+
+The web app has Send, Receive and History views, QR codes, ZIP download and local history search. Bundled third-party files: `public/vendor/qrcode.js` (qrcode-generator 1.4.4, MIT) and two fonts in `public/fonts` (SIL OFL, licences alongside).
 
     npm start   # http://localhost:3000
     npm test
@@ -7,15 +9,15 @@ Share text and files with one code. Node 22.13+, no dependencies.
 Env: PORT, HOST, DB_PATH, TRUST_PROXY=1 (only behind one reverse proxy).
 Deploy on a host with HTTPS and a persistent disk. Run one instance (rate limits are in memory).
 Behind nginx, start with `HOST=127.0.0.1 TRUST_PROXY=1 npm start` and use `deploy/nginx.conf`.
-API (JSON POST): /api/shares {items,minutes,password,once}; /api/retrieve {code,password}; /api/revoke {code,owner}.
+API (JSON POST): /api/shares {items,minutes,password,once}; /api/retrieve {code,password}; /api/revoke {code,owner}; /api/status {shares:[{code,owner}]} returns {active:[boolean]} (30 per request, 30 requests per minute).
 Codes are 10 characters (about 49 bits) and stored hashed. Content is stored unencrypted in SQLite.
 
 
 ## Setup
-The app needs no install step. Type check (needs network): `npm install --no-save --no-package-lock typescript@6.0.3 @types/node@22 && npx tsc -p jsconfig.json`. Browser test: `pip install playwright && playwright install chromium`, start the server on a fresh DB_PATH, then `python test/e2e.py`.
+The app needs no install step. Type check (needs network): `npm install --no-save --no-package-lock typescript@6.0.3 @types/node@22 && npx tsc -p jsconfig.json`. Browser test: `pip install playwright==1.63.0 zxing-cpp==2.3.0 pillow && playwright install chromium`, start the server on a fresh DB_PATH, then `python test/e2e.py`. It also runs accessibility checks if `axe-core@4.11.0` is installed.
 
 ## Architecture
-public/ (plain HTML, CSS, JS) calls server.js (Node http), which stores shares in one SQLite table. Codes and owner tokens are stored as SHA-256, passwords as salted scrypt. Expired rows are deleted every minute and before each API request.
+public/ (plain HTML, CSS, JS; no build step) calls server.js (Node http), which stores shares in one SQLite table. Codes and owner tokens are stored as SHA-256, passwords as salted scrypt. Expired rows are deleted every minute and before each API request.
 
 ## Limits (server.js defaults)
 - Per share: 30 items, 10 MB of files, 14 MB request body. Other requests: 4 KB.
@@ -30,9 +32,9 @@ public/ (plain HTML, CSS, JS) calls server.js (Node http), which stores shares i
 - Address limits treat each IPv6 address separately, and shared networks share a limit.
 - Password hashing blocks the event loop briefly. Rate limits reset on restart.
 - An open-once share is lost if the response never arrives.
-- Revoke tokens are kept in the sender's localStorage.
+- Revoke tokens, share names and file names are kept in the sender's localStorage.
 
 Use Node 22.24.0 or a later security release.
 
 ## Not built
-Object storage, history, collections, ZIP download, QR, PWA, SEO.
+Accounts, object storage, history synced between devices, collections, PWA, SEO.

@@ -1,31 +1,176 @@
-# Needs Python Playwright. Start a fresh server first (npm start).
+# Browser tests. Needs: pip install playwright==1.63.0 zxing-cpp==2.3.0 pillow, and a fresh server (npm start).
+# Accessibility checks also run when axe-core is installed (npm install --no-save axe-core@4.11.0).
+# The server allows 20 new shares per 10 minutes per address, so restart it between runs.
+import base64, io, os, re, zipfile
+import zxingcpp
+from PIL import Image
 from playwright.sync_api import sync_playwright, expect
-import base64
-U='http://localhost:3000'
-PNG=base64.b64decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==')
+
+U = os.environ.get('BASE_URL', 'http://localhost:3000')
+AXE = 'node_modules/axe-core/axe.min.js'
+AXE = open(AXE).read() if os.path.exists(AXE) else None
+buf = io.BytesIO(); Image.new('RGB', (40, 24), '#c33').save(buf, 'PNG'); PNG = buf.getvalue()
+CSV = b'a,b\n1,2\n'
+def f(name, data, mime='text/plain'): return {'name': name, 'mimeType': mime, 'buffer': data}
+
 with sync_playwright() as p:
-    b=p.chromium.launch(); errs=[]
-    def page(w=1280):
-        g=b.new_context(viewport={'width':w,'height':900},accept_downloads=True).new_page(); g.on('pageerror',lambda e:errs.append(str(e))); g.goto(U); return g
-    def make(g,pw='',once=False):
-        g.fill('#newpw',pw); g.set_checked('#once',once); old=g.locator('output').all_inner_texts(); g.click('#make'); 
-        g.wait_for_function('o=>{const e=document.querySelector("output");return e&&e.textContent!==o}',arg=(old or [''])[0]); return g.inner_text('output')
-    def get(g,code,pw=None):
-        if g.input_value('#code')!=code: g.fill('#code',code)
-        if pw is not None: g.fill('#pw',pw)
-        g.press('#pw' if pw is not None else '#code','Enter')
-    a=page(); a.click('#make'); expect(a.locator('#msg')).to_contain_text('Add some text')
-    a.fill('textarea','hello'); a.set_input_files('#files',[{'name':'dot.png','mimeType':'image/png','buffer':PNG}])
-    code=make(a,'pw1'); r=page(390); get(r,code); expect(r.locator('#pwbox')).to_be_visible()
-    get(r,code,'bad'); expect(r.locator('#msg')).to_contain_text('correct password')
-    get(r,code,'pw1'); expect(r.locator('#result img')).to_be_visible()
-    assert r.eval_on_selector('#result img','i=>i.naturalWidth')==1
-    with r.expect_download() as d: r.click('text=Download dot.png')
-    assert d.value.suggested_filename=='dot.png' and open(d.value.path(),'rb').read()==PNG
-    once=make(a,once=True); r2=page(); get(r2,once); expect(r2.locator('pre')).to_have_text('hello'); get(r2,once); expect(r2.locator('#msg')).to_contain_text('No clipboard')
-    gone=make(a); a.locator('#recent button').first.click(); expect(a.locator('#msg')).to_have_text('Revoked.'); get(r2,gone); expect(r2.locator('#msg')).to_contain_text('No clipboard')
-    for w in (320,390,768,1280):
-        g=page(w); assert g.evaluate('document.documentElement.scrollWidth')<=w,w
-    k=page(); k.keyboard.press('Tab'); assert k.evaluate('document.activeElement.id')=='theme'; k.keyboard.press('Enter'); assert k.evaluate('document.documentElement.dataset.theme')=='dark'
-    k.screenshot(path='/tmp/dark.png'); r.screenshot(path='/tmp/mob.png',full_page=True)
-    assert not errs,errs; print('E2E PASS'); b.close()
+    browser = p.chromium.launch(); errors = []
+    def context(w=1280, scheme='light', **kw):
+        c = browser.new_context(viewport={'width': w, 'height': 900}, color_scheme=scheme, accept_downloads=True, ignore_https_errors=True, **kw)
+        if U.startswith('http://localhost'): c.grant_permissions(['clipboard-read', 'clipboard-write'], origin=U)
+        return c
+    def open_page(c, path=''):
+        g = c.new_page(); g.on('pageerror', lambda e: errors.append(str(e)))
+        g.on('dialog', lambda d: d.accept()); g.goto(U + '/' + path); return g
+    def axe(g, what):
+        if not AXE: return
+        g.wait_for_timeout(450)  # let entrance animations finish before measuring contrast
+        g.evaluate(AXE)
+        bad = g.evaluate('axe.run().then(r => r.violations.map(v => v.id + " " + v.nodes.map(n => n.target.join()).join(";")))')
+        assert not bad, (what, bad)
+    def fits(g, what):
+        assert g.evaluate('document.documentElement.scrollWidth <= innerWidth'), ('overflow', what, g.viewport_size)
+    def create(g):
+        g.click('#make'); expect(g.locator('#ticket output')).to_be_visible(); return g.inner_text('#ticket output')
+    def receive(g, code, pw=None):
+        g.click('#tab-receive')
+        if g.locator('#get').is_hidden(): g.click('text=Clear and open another')
+        if g.input_value('#code') != code: g.fill('#code', code)
+        if pw is not None: g.fill('#pw', pw)
+        g.press('#pw' if pw is not None else '#code', 'Enter')
+    def clip(g): return g.evaluate('navigator.clipboard.readText()')
+
+    ctx = context(); a = open_page(ctx)
+    # Empty states, keyboard tabs
+    expect(a.locator('h1')).to_be_visible(); axe(a, 'landing')
+    a.click('#make'); expect(a.locator('#sendError')).to_contain_text('Add some text')
+    a.click('#tab-history'); expect(a.locator('#recent')).to_contain_text('No shares yet'); axe(a, 'empty history')
+    a.click('text=Create a share'); expect(a.locator('#send')).to_be_visible()
+    a.focus('#tab-send'); a.keyboard.press('ArrowRight'); expect(a.locator('#tab-receive')).to_be_focused(); expect(a.locator('#receive')).to_be_visible()
+    a.keyboard.press('End'); expect(a.locator('#history')).to_be_visible()
+    a.keyboard.press('ArrowRight'); expect(a.locator('#send')).to_be_visible()
+
+    # Composer: add and remove, limits, drag and drop, paste
+    a.click('#addText'); expect(a.locator('#items textarea')).to_have_count(2)
+    a.locator('#items .text-item').nth(1).get_by_role('button', name='Remove').click(); expect(a.locator('#items textarea')).to_have_count(1)
+    a.set_input_files('#files', [f('big.bin', b'0' * 10_000_001)]); expect(a.locator('#sendError')).to_contain_text('limited to 10 MB'); expect(a.locator('.file-item')).to_have_count(0)
+    a.set_input_files('#files', [f('gone.txt', b'x')]); a.get_by_role('button', name='Remove gone.txt').click(); expect(a.locator('.file-item')).to_have_count(0)
+    def fire(kind, name):
+        a.evaluate('''([kind, name]) => {
+          const dt = new DataTransfer(); dt.items.add(new File(['dropped'], name, {type: 'text/plain'}));
+          const e = kind === 'paste' ? new ClipboardEvent('paste', {clipboardData: dt, bubbles: true, cancelable: true})
+                                     : new DragEvent(kind, {dataTransfer: dt, bubbles: true, cancelable: true});
+          document.body.dispatchEvent(e);
+        }''', [kind, name])
+    a.click('#tab-history'); fire('dragenter', 'drop.txt'); expect(a.locator('#overlay')).to_be_visible(); fire('drop', 'drop.txt')
+    expect(a.locator('#overlay')).to_be_hidden(); expect(a.locator('#send')).to_be_visible(); expect(a.locator('.file-item')).to_contain_text('drop.txt')
+    fire('paste', 'pasted.txt'); expect(a.locator('.file-item')).to_have_count(2)
+    for n in ('drop.txt', 'pasted.txt'): a.get_by_role('button', name='Remove ' + n).click()
+
+    # Settings
+    before = a.inner_text('#expiryHint'); a.check('input[value="10080"]'); assert a.inner_text('#expiryHint') != before
+    a.check('input[value="1440"]')
+    a.fill('#newpw', 'pw1'); a.click('[data-reveal=newpw]'); expect(a.locator('#newpw')).to_have_attribute('type', 'text'); a.click('[data-reveal=newpw]')
+    NOTE = 'hello <img src=x onerror=window.pwned=1>\nsee https://example.com/a. and javascript:alert(1)'
+    a.locator('#items textarea').first.fill(NOTE)
+    a.click('#addText'); a.locator('#items textarea').nth(1).fill('second note')
+    a.set_input_files('#files', [f('dot.png', PNG, 'image/png'), f('data.csv', CSV, 'text/csv'), f('data.csv', b'other', 'text/csv')])
+    expect(a.locator('.thumb img')).to_have_count(1); expect(a.locator('#meter')).to_contain_text('5 of 30')
+    a.fill('#label', 'Office handover'); axe(a, 'composer'); fits(a, 'composer')
+
+    # Create: ticket, QR, copy, new share
+    a.focus('#label'); a.keyboard.press('Control+Enter'); expect(a.locator('#ticket output')).to_be_visible()
+    code = a.inner_text('#ticket output'); assert re.fullmatch(r'[2-9A-Z]{5}-[2-9A-Z]{5}', code), code
+    a.wait_for_timeout(500)
+    found = zxingcpp.read_barcodes(Image.open(io.BytesIO(a.locator('.qr').screenshot())))
+    assert [r.text for r in found] == [f'{U}/#{code}'], found
+    if U.startswith('http://localhost'):
+        a.click('text=Copy link'); expect(a.locator('#msg')).to_have_text('Link copied.'); assert clip(a) == f'{U}/#{code}'
+        a.click('text=Copy code'); expect(a.locator('#msg')).to_have_text('Code copied.'); assert clip(a) == code
+    axe(a, 'ticket'); fits(a, 'ticket')
+    a.click('text=New share'); expect(a.locator('#items textarea')).to_have_value(''); expect(a.locator('#newpw')).to_have_value(''); expect(a.locator('.file-item')).to_have_count(0)
+
+    # Retrieve by link: filled in, not opened; password; previews; downloads
+    rctx = context(390, 'dark'); r = open_page(rctx, '#' + code)
+    expect(r.locator('#receive')).to_be_visible(); expect(r.locator('#code')).to_have_value(code); expect(r.locator('.got')).to_have_count(0)
+    r.fill('#code', 'abc'); r.press('#code', 'Enter'); expect(r.locator('#getError')).to_contain_text('10 letters')
+    r.fill('#code', f'{U}/#{code.lower()}'); expect(r.locator('#code')).to_have_value(code)
+    r.press('#code', 'Enter'); expect(r.locator('#pwbox')).to_be_visible(); expect(r.locator('#getError')).to_contain_text('protected')
+    receive(r, code, 'bad'); expect(r.locator('#getError')).to_contain_text('not the correct password'); axe(r, 'password error')
+    receive(r, code, 'pw1'); expect(r.locator('.got')).to_have_count(5); assert '#' not in r.url
+    expect(r.locator('.got pre').first).to_contain_text('<img src=x'); assert r.evaluate('window.pwned') is None
+    expect(r.locator('.got pre a')).to_have_count(1); expect(r.locator('.got pre a')).to_have_attribute('href', 'https://example.com/a')
+    assert r.eval_on_selector('.preview img', 'i => i.naturalWidth') == 40
+    r.click('.preview'); expect(r.locator('#viewer')).to_be_visible(); r.keyboard.press('Escape'); expect(r.locator('#viewer')).to_be_hidden()
+    r.locator('summary', has_text='Preview').first.click(); expect(r.locator('details pre').first).to_contain_text('a,b')
+    with r.expect_download() as d: r.get_by_role('button', name='Download dot.png').click()
+    assert d.value.suggested_filename == 'dot.png' and open(d.value.path(), 'rb').read() == PNG
+    with r.expect_download() as d: r.click('text=Download all as ZIP')
+    z = zipfile.ZipFile(d.value.path()); assert z.testzip() is None
+    assert z.namelist() == ['text-1.txt', 'text-2.txt', 'dot.png', 'data.csv', 'data (2).csv'], z.namelist()
+    assert z.read('dot.png') == PNG and z.read('data.csv') == CSV and z.read('data (2).csv') == b'other' and z.read('text-1.txt').decode() == NOTE
+    with r.expect_download() as d: r.locator('text=Save .txt').nth(1).click()
+    assert open(d.value.path()).read() == 'second note'
+    if U.startswith('http://localhost'):
+        r.click('text=Copy all text'); expect(r.locator('#msg')).to_contain_text('All text copied'); assert clip(r) == NOTE + '\n\nsecond note'
+        r.locator('.got').nth(1).get_by_role('button', name='Copy').click(); expect(r.locator('#msg')).to_have_text('Copied.'); assert clip(r) == 'second note'
+    axe(r, 'result'); fits(r, 'result')
+    r.click('text=Clear and open another'); expect(r.locator('.got')).to_have_count(0); expect(r.locator('#code')).to_have_value('')
+
+    # Open once
+    a.locator('#items textarea').fill('only once'); a.click('#once'); once = create(a); expect(a.locator('#ticket')).to_contain_text('Opens once')
+    receive(r, once); expect(r.locator('#result')).to_contain_text('single-open share'); expect(r.locator('.got pre')).to_have_text('only once')
+    receive(r, once); expect(r.locator('#getError')).to_contain_text('No clipboard')
+
+    # History: statuses, search, QR without losing a draft, revoke, clear
+    a.click('text=New share'); a.locator('#items textarea').fill('to revoke'); gone = create(a); a.click('text=New share')
+    a.locator('#items textarea').fill('unsent draft')
+    a.click('#tab-history'); rows = a.locator('#recent li'); expect(rows).to_have_count(3)
+    expect(rows.filter(has_text=once)).to_contain_text('Opened or removed')
+    expect(rows.filter(has_text=code)).to_contain_text('Active'); axe(a, 'history'); fits(a, 'history')
+    for q in ('office', code, code.replace('-', '').lower(), 'dot.png'):
+        a.fill('#search', q); expect(rows).to_have_count(1); expect(rows).to_contain_text('Office handover')
+    a.fill('#search', 'zzz'); expect(rows).to_contain_text('Nothing matches'); a.fill('#search', '')
+    rows.filter(has_text=code).get_by_role('button', name='QR').click(); expect(a.locator('#ticket output')).to_have_text(code)
+    a.click('text=Back to draft'); expect(a.locator('#items textarea')).to_have_value('unsent draft'); a.click('#tab-history')
+    row = rows.filter(has_text=gone)
+    row.get_by_role('button', name='Revoke').click(); row.get_by_role('button', name='Keep it').click(); expect(row).to_contain_text('Active')
+    row.get_by_role('button', name='Revoke').click(); row.get_by_role('button', name='Yes, revoke').click()
+    expect(a.locator('#msg')).to_have_text('Revoked.'); expect(row).to_contain_text('Revoked')
+    receive(r, gone); expect(r.locator('#getError')).to_contain_text('No clipboard')
+    a.click('text=Clear ended shares'); expect(rows).to_have_count(1); expect(rows).to_contain_text(code)
+
+    # A link pasted into an already open tab
+    r.evaluate('h => location.hash = h', code); expect(r.locator('#code')).to_have_value(code)
+
+    # Failures keep the draft
+    a.click('#tab-send')
+    a.route('**/api/shares', lambda route: route.abort()); a.click('#make'); expect(a.locator('#sendError')).to_contain_text('Could not reach'); a.unroute('**/api/shares')
+    a.route('**/api/shares', lambda route: route.fulfill(status=503, content_type='application/json', body='{"error":"The server is busy. Try again shortly."}'))
+    a.click('#make'); expect(a.locator('#sendError')).to_contain_text('busy'); a.unroute('**/api/shares')
+    held = []; a.route('**/api/shares', lambda route: held.append(route)); a.click('#make'); expect(a.locator('#progress')).to_be_visible(); expect(a.locator('#make')).to_be_disabled()
+    a.click('#cancel'); expect(a.locator('#sendError')).to_contain_text('cancelled'); expect(a.locator('#make')).to_be_enabled()
+    expect(a.locator('#items textarea')).to_have_value('unsent draft'); held[0].abort(); a.unroute('**/api/shares')
+
+    # History saved by the previous version still lists and revokes
+    a.evaluate("localStorage.recent = JSON.stringify([{code: 'ABCDE23456', owner: 'x', expires: Date.now() + 60000}])")
+    a.click('#tab-history'); expect(rows).to_have_count(1); expect(rows).to_contain_text('ABCDE-23456'); a.click('#tab-send')
+
+    # Theme persists
+    a.click('#theme'); expect(a.locator('html')).to_have_attribute('data-theme', 'dark'); a.reload(); expect(a.locator('html')).to_have_attribute('data-theme', 'dark')
+
+    # Storage blocked: sharing still works
+    bctx = context(); bctx.add_init_script('Object.defineProperty(window, "localStorage", {get() { throw new Error("blocked") }})')
+    b = open_page(bctx); b.locator('#items textarea').fill('no storage'); create(b)
+
+    # Layout and accessibility at each width, in both themes
+    for scheme in ('light', 'dark'):
+        for w in (320, 390, 768, 1280):
+            c = context(w, scheme); g = open_page(c)
+            for tab in ('send', 'receive', 'history'):
+                g.click('#tab-' + tab); fits(g, tab)
+                if w in (390, 1280): axe(g, (scheme, w, tab))
+            c.close()
+    assert not errors, errors
+    print('E2E PASS' + ('' if AXE else ' (accessibility checks skipped: axe-core not installed)'))
+    browser.close()

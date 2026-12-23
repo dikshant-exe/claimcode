@@ -1,14 +1,171 @@
-<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Claimcode: share a clipboard with one code</title><meta name="description" content="Put text or files in, get a code, pick them up on any device. No account."><link rel="stylesheet" href="/style.css"></head><body>
-<header><b>Claimcode</b><button id="theme" class="quiet">Switch theme</button></header>
-<main><h1>Paste it here.<br>Pick it up anywhere.</h1>
-<div class="desk">
-<section id="drop" aria-label="Create clipboard"><h2>Create clipboard</h2><div id="items"></div>
-<div class="row"><button id="addText" class="quiet">Add another text</button><label class="quiet file">Add files<input id="files" type="file" multiple></label><span id="size"></span></div>
-<div class="row"><label>Keep for <select id="minutes"><option value="10">10 minutes</option><option value="60">1 hour</option><option value="1440" selected>1 day</option><option value="10080">7 days</option></select></label><label>Password <input id="newpw" type="password" autocomplete="new-password" placeholder="Optional"></label><label><input id="once" type="checkbox"> Open once only</label></div>
-<button id="make">Generate code</button><div id="ticket" aria-live="polite"></div></section>
-<aside><h2>Retrieve with code</h2><form id="get"><label for="code">Sharing code</label><input id="code" autocomplete="off" autocapitalize="characters" spellcheck="false" required><div id="pwbox" hidden><label for="pw">Password</label><input id="pw" type="password"></div><button>Retrieve</button></form></aside>
-</div>
-<p id="msg" role="status"></p><section id="result" aria-live="polite"></section>
-<section><h2>Your recent codes</h2><ul id="recent"></ul></section>
-<section class="about"><h2>Privacy</h2><p>Anyone who has the code can open the clipboard, unless you set a password. Content is stored on the server until it expires. It is not end-to-end encrypted, so don’t share secrets you couldn’t afford to lose.</p></section>
-</main><script src="/app.js"></script></body></html>
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Claimcode: share text and files with one code</title>
+<meta name="description" content="Send text, links and files to another device with a short code or QR. No account. Shares expire on their own.">
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/style.css">
+<script src="/theme.js"></script>
+</head>
+<body>
+<a class="skip" href="#workspace">Skip to the workspace</a>
+<header class="top wrap">
+  <a class="brand" href="/"><img src="/favicon.svg" alt="" width="28" height="28">Claimcode</a>
+  <nav aria-label="Page">
+    <a href="#how">How it works</a>
+    <a href="#privacy">Privacy</a>
+    <a href="#faq">Questions</a>
+  </nav>
+  <button type="button" id="theme" class="btn">Dark theme</button>
+</header>
+
+<main>
+<section class="hero wrap">
+  <h1>Send it with a code.</h1>
+  <p>Move text, links and files to another device. No account, and every share expires.</p>
+</section>
+
+<section id="workspace" class="workspace wrap" aria-label="Workspace">
+  <div class="tabs" role="tablist" aria-label="Workspace">
+    <button type="button" role="tab" id="tab-send" aria-controls="send" aria-selected="true">Send</button>
+    <button type="button" role="tab" id="tab-receive" aria-controls="receive" aria-selected="false" tabindex="-1">Receive</button>
+    <button type="button" role="tab" id="tab-history" aria-controls="history" aria-selected="false" tabindex="-1">History <span id="historyCount" class="count" hidden></span></button>
+  </div>
+
+  <div id="send" class="panel" role="tabpanel" aria-labelledby="tab-send">
+    <div id="composer" class="composer">
+      <div class="content">
+        <div id="items" class="items"></div>
+        <div class="drop" id="drop">
+          <label class="btn file">Add files<input id="files" type="file" multiple></label>
+          <button type="button" id="addText" class="btn">Add text</button>
+          <p>Or drop files anywhere on this page, or paste a screenshot.</p>
+        </div>
+        <p class="meter" id="meter"></p>
+      </div>
+      <form id="options" class="options" aria-label="Share settings">
+        <fieldset>
+          <legend>Delete after</legend>
+          <div class="segments">
+            <label><input type="radio" name="minutes" value="10"><span>10 min</span></label>
+            <label><input type="radio" name="minutes" value="60"><span>1 hour</span></label>
+            <label><input type="radio" name="minutes" value="1440" checked><span>1 day</span></label>
+            <label><input type="radio" name="minutes" value="10080"><span>7 days</span></label>
+          </div>
+          <p class="hint" id="expiryHint"></p>
+        </fieldset>
+        <div class="field">
+          <label for="newpw">Password <span class="muted">(optional)</span></label>
+          <div class="joined">
+            <input id="newpw" type="password" maxlength="100" autocomplete="new-password">
+            <button type="button" class="btn" data-reveal="newpw" aria-pressed="false">Show</button>
+          </div>
+        </div>
+        <label class="switch"><input id="once" type="checkbox" role="switch"><span><strong>Open once only</strong><small>Deleted as soon as someone opens it.</small></span></label>
+        <div class="field">
+          <label for="label">Name <span class="muted">(only saved in this browser)</span></label>
+          <input id="label" maxlength="60" autocomplete="off">
+        </div>
+        <button id="make" class="btn primary big">Create share</button>
+        <div id="progress" class="progress" hidden>
+          <progress id="bar" max="1" value="0" aria-label="Upload progress"></progress>
+          <button type="button" id="cancel" class="btn">Cancel</button>
+        </div>
+        <p class="error" id="sendError" role="alert"></p>
+      </form>
+    </div>
+    <div id="ticket" class="ticket-view" hidden></div>
+  </div>
+
+  <div id="receive" class="panel" role="tabpanel" aria-labelledby="tab-receive" hidden>
+    <form id="get" class="get" novalidate>
+      <label for="code">Sharing code or link</label>
+      <div class="get-row">
+        <input id="code" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="XXXXX-XXXXX">
+        <button id="open" class="btn primary">Open share</button>
+      </div>
+      <div id="pwbox" class="field" hidden>
+        <label for="pw">Password</label>
+        <div class="joined">
+          <input id="pw" type="password" maxlength="100" autocomplete="off">
+          <button type="button" class="btn" data-reveal="pw" aria-pressed="false">Show</button>
+        </div>
+      </div>
+      <p class="error" id="getError" role="alert"></p>
+      <p class="hint" id="getHint">Type the 10-character code, or paste the whole link. A link fills the code in and waits for you to open it.</p>
+    </form>
+    <div id="result" class="result" tabindex="-1"></div>
+  </div>
+
+  <div id="history" class="panel" role="tabpanel" aria-labelledby="tab-history" hidden>
+    <div class="history-tools">
+      <div class="field"><label for="search">Search this browser’s history</label><input id="search" type="search" placeholder="Name, code or file name"></div>
+      <button type="button" id="clearEnded" class="btn">Clear ended shares</button>
+    </div>
+    <ul id="recent" class="history"></ul>
+  </div>
+</section>
+
+<section id="how" class="wrap split">
+  <div>
+    <h2>Two devices, one code</h2>
+    <ol class="steps">
+      <li><strong>Add what you want to move.</strong> Notes, links, code, photos or documents, up to 30 items together.</li>
+      <li><strong>Create the share.</strong> You get a code, a link and a QR code.</li>
+      <li><strong>Open it over there.</strong> Scan the QR code, follow the link or type the code.</li>
+    </ol>
+  </div>
+  <figure class="stub sample">
+    <p class="code" aria-hidden="true">7KMPA-X4T9R</p>
+    <p aria-hidden="true">1 note, 2 photos<br>Deletes tomorrow at 14:30</p>
+    <figcaption>A sample ticket. This code does not open anything.</figcaption>
+  </figure>
+</section>
+
+<section class="wrap uses">
+  <h2>For the small transfers of a normal day</h2>
+  <dl>
+    <div><dt>Phone to office computer</dt><dd>Scan a QR code instead of messaging a photo to yourself.</dd></div>
+    <div><dt>A link or number for someone nearby</dt><dd>Read out ten characters instead of spelling a long address.</dd></div>
+    <div><dt>A few files for a colleague</dt><dd>One code holds them all, and they can download a single ZIP.</dd></div>
+  </dl>
+</section>
+
+<section id="privacy" class="wrap split">
+  <div>
+    <h2>What happens to your content</h2>
+    <p>Anyone who has the code or link can open a share, unless you set a password. Content stays on the server until it expires, you revoke it, or a single-open share is opened.</p>
+    <p>It is <strong>not end-to-end encrypted</strong> and files are not scanned for malware. Don’t send secrets you can’t afford to lose, and only open files from people you trust.</p>
+  </div>
+  <table>
+    <caption>Limits</caption>
+    <tr><th scope="row">Items in one share</th><td>30</td></tr>
+    <tr><th scope="row">Files in one share</th><td>10 MB</td></tr>
+    <tr><th scope="row">One text item</th><td>200,000 characters</td></tr>
+    <tr><th scope="row">Stored at once, per network</th><td>50 MB</td></tr>
+    <tr><th scope="row">Longest lifetime</th><td>7 days</td></tr>
+  </table>
+</section>
+
+<section id="faq" class="wrap faq">
+  <h2>Questions</h2>
+  <details><summary>Do I need an account?</summary><p>No. Your history and the keys that let you revoke a share are kept in this browser only. Clearing site data removes them.</p></details>
+  <details><summary>I lost the code. Can it be recovered?</summary><p>If you made it in this browser, look in History. Otherwise it cannot be recovered; create a new share.</p></details>
+  <details><summary>What does “open once only” do?</summary><p>The first successful retrieval deletes the share. If the connection drops during that retrieval, the content is gone, so use it only when you can send again.</p></details>
+  <details><summary>Why did my upload fail?</summary><p>An upload has 30 seconds to finish. On a slow connection, send fewer or smaller files.</p></details>
+</section>
+</main>
+
+<footer class="wrap"><p>Claimcode. Shares delete themselves.</p></footer>
+
+<div id="overlay" class="overlay" hidden><p>Drop to add files</p></div>
+<p id="msg" class="toast" role="status"></p>
+<dialog id="viewer" aria-label="Image preview"><form method="dialog"><button class="btn">Close</button></form><img alt=""></dialog>
+<noscript><p class="wrap">Claimcode needs JavaScript.</p></noscript>
+<script src="/vendor/qrcode.js"></script>
+<script src="/zip.js"></script>
+<script src="/app.js"></script>
+</body>
+</html>
