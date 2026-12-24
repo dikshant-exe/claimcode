@@ -669,6 +669,7 @@ paintTheme();
 resetComposer();
 renderHistory();
 fromHash();
+$('#items').classList.remove('booting');
 $('#helpLink').onclick = () => openHelp();
 for (const link of document.querySelectorAll('[data-open]')) link.addEventListener('click', e => {
   e.preventDefault();

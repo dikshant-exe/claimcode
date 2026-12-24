@@ -1,87 +1,44 @@
-# Master specification audit — Claimcode
+# Master specification audit
 
-Status: **initial source audit; not a completion report**  
-Target branch: `beta`  
-Source of truth: the owner's 1,414-line Universal Online Clipboard master directive, supplied 2026-12-24.
+Updated 2026-12-24 against the owner's master specification (29 sections; the file itself is not in the repository). This replaces the initial source-only audit (commit c8f1d37). **The product is not complete: it is not deployed, and the storage architecture differs from the specification.**
 
-## Guardrails
+Status: **Done** = implemented and covered by an automated test or a stated check. **Partial**, **Not done**, **Blocked** (needs the owner or outside infrastructure).
 
-- Preserve the existing `beta` history and current implementation. Do not restore an old archive over it.
-- Do not modify or merge into `main` without explicit approval.
-- The product remains clipboard-first: add content → generate code → share code → enter code → retrieve content.
-- No mandatory accounts, device pairing, simultaneous sender/receiver presence, or AI features.
-- Do not claim tests, visual inspections, deployments, or production checks unless actually run.
-- The owner specified Taste as the only design skill. Taste was not available in the current ChatGPT tool/skill inventory during this audit; do not claim it was used or substitute another design skill without authorization.
+| § | Requirement | Status | Evidence and gaps |
+|---|---|---|---|
+| 1 | Code-based sharing, no pairing or account, sender may leave | Done locally | e2e scenarios close the sender before opening. Never run across real networks or countries |
+| 2 | Priority order | Done | P0/P1 built before library and files |
+| 3 | Research and skills | Partial | Reference site read; Taste skill followed for design. No testing skill exists in the environment used, so standard practice was applied. Competitor research was shallow |
+| 4 | Brand and design | Partial | "Claim ticket" identity, logo, icons, social image, light and dark. Own palette instead of the suggested indigo. Name conflict: web search only, no trademark or domain check |
+| 5 | Homepage | Done | Composer and retrieval first; how it works, types, privacy, FAQ, recent local clips, shortcuts |
+| 6 | Content types and composer | Partial | Types detected and overridable, code editor, reorder, preview, clear, paste, drop. No formatted (rich) text |
+| 6 | Local history | Done | IndexedDB library: search, filters, pin, favorite, delete, restore, date groups, clear, saved, collections, export. e2e "library" block |
+| 7 | Sharing engine | Partial | Secure hashed codes, expiry, password, once (atomic), open limit (atomic), revoke, QR, link. Files are in SQLite, **not object storage** |
+| 8 | Multi-item shares | Done | Order kept, copy, copy all text, per-file download, ZIP |
+| 9 | Everyday features | Partial | Scratchpad, notes, pins, favorites, collections, duplicate detection, command menu, shortcuts, share expiry status. No "frequently used" sorting; saved notes serve as templates |
+| 10 | Files and media | Partial | Image, audio, video, text preview; PDF handed to the browser viewer (rendering not testable headless); no document or archive preview, stated in the page |
+| 11 | Daily-use interface | Partial | Send, Receive, Library, My shares. No context menus; tooltips only on icon buttons |
+| 12 | No AI | Done | No AI code, keys or dependencies |
+| 13 | Architecture | Partial | Node + SQLite, plain JS with checkJs. Not React/TypeScript/PostgreSQL/S3. Reasons and limits in docs/ARCHITECTURE.md; **owner to accept or ask for migration** |
+| 14 | Security | Partial | See docs/SECURITY.md. No encryption at rest, no malware scanning, HTTPS depends on the proxy |
+| 15 | Themes | Done | System preference, saved choice, axe contrast in both |
+| 16 | Responsive | Done in emulation | Overflow checks from 320px. No real phone |
+| 17 | Accessibility | Partial | axe and keyboard tests pass. No screen reader session, so WCAG 2.2 AA is not claimed |
+| 18 | SEO | Done, needs PUBLIC_URL | Titles, descriptions, canonical, Open Graph, sitemap, robots, structured data |
+| 19 | Testing | Partial | Numbered scenarios 1-20 covered across e2e and API tests. No object storage exists to fail; database failure is not injected. Visual review was by screenshot, by the author only |
+| 20 | Performance and reliability | Partial | Lab run (Chromium, throttled, localhost): LCP 0.72 s, layout shift 0.008, about 210 KB, 12 requests. INP and memory not measured. No streaming or chunked upload; retry is a button, not automatic |
+| 21 | PWA | Done | Manifest, icons, offline shell (offline reload tested in Chromium only). Install not tried on a device |
+| 22 | Documentation | Done | README, docs/, CONTRIBUTING, .env.example, privacy and terms drafts. No project licence or security contact |
+| 23 | GitHub | Partial | CI on three engines, type check, CodeQL, Dependabot for actions. No separate lint tool. Work is on `beta`; `main` is untouched |
+| 24 | Deployment | **Blocked** | Needs a server, domain and approval. deploy/ is untested on a real host |
+| 25 | Phases | Partial | Followed up to documentation; release not reached |
+| 26 | Design review | Partial | Author's screenshot passes only; owner's judgement pending |
+| 27 | Engineering rules | Done | No placeholders or force pushes |
+| 28 | Acceptance | **Not met** | Deployment is not verified; cross-network retrieval unproven |
+| 29 | Final report | Not yet | Due when 28 is met |
 
-## Verified from current beta source
-
-| Area | Observed implementation | Evidence |
-|---|---|---|
-| Backend | Node.js HTTP server with built-in SQLite; single-instance design | `server.js`, `README.md` |
-| Share creation | Persists text/file items, returns a 10-character code, owner token and expiry | `server.js` |
-| Retrieval | Separate POST retrieval by code, optional password, expiry enforcement | `server.js` |
-| Access controls | Hashed code and owner token, scrypt password hash, rate limits, quotas, one-time deletion | `server.js` |
-| Share controls | Sender can revoke; status endpoint checks active shares | `server.js` |
-| Limits | 30 items, 10 MB files/share, 14 MB request, 500 MB total, 1,000 shares, per-network quotas | `server.js`, `README.md` |
-| Frontend | Send / Receive / History tabs; text areas, file input, paste, drag/drop, expiry, optional password, one-time share | `public/index.html`, `public/app.js` |
-| File handling | Base64 file transport; raster image thumbnails; audio/video elements appear in styles and prior work plan; ZIP support is described in README | source and prior work plan; runtime verification still required |
-| History | Browser-local history uses localStorage (not IndexedDB) | `public/app.js` |
-| Design | Existing light/dark theme, responsive CSS, keyboard-accessible tabs and focus styling | `public/style.css`, `public/index.html` |
-| Documentation | README describes actual limits, single-instance deployment and important security limitations | `README.md` |
-
-## Gaps against the master directive
-
-These are not assertions that every item is impossible; they are requirements not demonstrated by the source inspected so far.
-
-### P0/P1 — core clipboard and sharing
-- The current composer is primarily text areas plus file attachments. Dedicated URL/number/code item types and a purpose-built code editor are not demonstrated.
-- No reorder control or explicit item-editing workflow was found in the inspected composer.
-- Upload progress is implemented with XMLHttpRequest, but file bytes are first read into data URLs and JSON; streaming/chunked object uploads are not demonstrated.
-- Backend storage is SQLite on local disk, not PostgreSQL plus S3-compatible object storage.
-- Cross-browser, cross-network production retrieval remains dependent on a real deployed host and external verification.
-
-### P2/P3 — local productivity and organization
-- Current history is localStorage-based and limited; IndexedDB-backed local persistence is not demonstrated.
-- Saved snippets, favorites, pins, restore, date grouping, local scratchpad mode and keyboard command menu are not demonstrated.
-- Collections and collection-level organization are not demonstrated.
-- My Shares currently appears as History, not a separately verified share-management workspace.
-
-### P4 — file and media
-- PDF preview is not demonstrated.
-- Document/office preview is not demonstrated.
-- Archive preview/extraction is not demonstrated.
-- Malware scanning is absent according to README.
-- File handling currently stores base64 payloads inside SQLite share JSON; object storage and streaming are not demonstrated.
-- Do not advertise preview support for a format until it is implemented and tested.
-
-### Platform, delivery and compliance
-- PWA manifest, service worker, installability and offline shell are not demonstrated.
-- Technical SEO artifacts (robots, sitemap, canonical and social metadata) are not demonstrated by the inspected homepage.
-- A privacy/terms draft, API reference, threat model and full architecture documentation need verification.
-- README states content is not encrypted at rest or end-to-end; do not imply otherwise.
-- Rate limits are in memory and reset on restart; the existing work plan records this limitation.
-- Existing work plan marks real-host HTTPS/load/mobile verification as blocked pending infrastructure.
-
-### Quality and verification
-- Existing work plan reports automated API/browser tests and CI, but this audit did not execute those tests.
-- The latest live CI status was not independently checked in this audit.
-- Visual screenshots were not captured or reviewed in this environment.
-- Screen-reader/manual accessibility, real mobile devices, real Safari/Firefox, and production upload/retrieval remain unverified.
-- A passing test suite does not establish that every master-spec acceptance criterion is met.
-
-## Required execution order
-
-1. Complete a source-level requirement-by-requirement reconciliation of all 29 master-spec sections, linking each requirement to code and tests.
-2. Resolve architecture and operational blockers for durable production storage, database, quotas, expiry cleanup and file delivery before expanding secondary features.
-3. Finish the complete P0/P1 composer and cross-browser code retrieval workflow.
-4. Implement local scratchpad, IndexedDB history, search, saved snippets and collections only after core sharing is reliable.
-5. Complete secure previews and file handling for explicitly supported formats.
-6. Complete PWA, SEO, public documentation and legal drafts where appropriate.
-7. Add/extend unit, integration, API, Playwright, responsive, accessibility and security tests.
-8. Perform the Taste-led visual review across all screens, themes and mobile breakpoints once the actual Taste instructions are available.
-9. Deploy the real backend, database and object storage; verify code creation/retrieval and file round trips in production.
-10. Update this audit with evidence, test counts, CI links and explicit remaining blockers. Only then decide whether release criteria are met.
-
-## Release rule
-
-Do not call the product complete or production-ready until the master directive has been reconciled requirement by requirement, critical workflows pass in separate browser contexts, security and accessibility checks are documented, and the live deployment has been verified.
+## Needs the owner
+1. Hosting and domain, and approval to deploy.
+2. Whether to keep SQLite or move to PostgreSQL and object storage (needs accounts and has running costs).
+3. Operator name and contact for the legal pages, and a licence.
+4. Whether to add the specification file to this public repository.
