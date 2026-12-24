@@ -23,7 +23,7 @@ fully verified. **Todo**: not started. **Blocked**: needs something outside the 
 | M0 | Provisional plan | none | done |
 | M1 | Per-network limits, download cap, failure safety, clean stop | M0 | done |
 | M2 | Performance with storage full | M1 | done |
-| M3 | Media previews, Firefox and WebKit | M0 | see U11 |
+| M3 | Media previews, Firefox and WebKit | M0 | done |
 | M4 | Security headers, 404 page, service file, load script, deploy guide | M1, M2 | done in the repository |
 | M5 | Real host: HTTPS, load, real devices | M4 and a server and domain | blocked |
 | M6 | Design refinement | owner feedback | deferred by owner |
@@ -59,7 +59,7 @@ fully verified. **Todo**: not started. **Blocked**: needs something outside the 
 | U8 | R | Useful mobile interactions | Partial | emulated touch; no real phone |
 | U9 | R H | 320, 390, 768, 1280 px without overflow | Verified | e2e |
 | U10 | R H | Keyboard use and accessibility | Partial | axe and keyboard checks; no screen reader |
-| U11 | C | Works in Chromium, Firefox and WebKit | Partial | Chromium and WebKit pass in CI (f5228c7); Firefox pending |
+| U11 | C | Works in Chromium, Firefox and WebKit | Verified | CI run 51384250533 on 50b4848, passed twice. Test engines only, not desktop Safari or Firefox by hand. Firefox paste event is simulated; its test may retry one page load (Mozilla bug 1706353, cause unconfirmed) |
 | U12 | C | Friendly page for unknown addresses | Verified | ui-api.test, e2e |
 
 ### Limits and security
@@ -84,7 +84,7 @@ fully verified. **Todo**: not started. **Blocked**: needs something outside the 
 | ID | Src | Requirement and acceptance | Status | Evidence or gap |
 |---|---|---|---|---|
 | P1 | C | Responsive with storage full | Verified | 493 MB stored: small share 150-166 ms before, 2-4 ms after (test machine) |
-| P2 | H | GitHub Actions passes | Partial | see the latest run on beta |
+| P2 | H | GitHub Actions passes | Verified | run 51384250533, three browser jobs, run twice |
 | D1 | H | HTTPS reverse proxy with connection limits | Partial | nginx tested locally, self-signed certificate |
 | D2 | C | Runs as a service and stops cleanly | Partial | stop tested; service file never started under systemd |
 | D3 | H | Load test on the real host | Blocked | script ready; local run of 400 shares, no failures, 95th percentile under 35 ms |
@@ -101,5 +101,5 @@ fully verified. **Todo**: not started. **Blocked**: needs something outside the 
   History, ZIP and QR from that list are now built.
 
 ## Release rule
-Do not call this a release candidate until U11 and P2 are Verified, D3 and D4 are done on a real host, and
+Do not call this a release candidate until D3 and D4 are done on a real host and
 the original specification has been reconciled or the owner has accepted this plan in its place.
