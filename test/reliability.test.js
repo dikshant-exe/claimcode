@@ -41,3 +41,17 @@ test('storage checks and cleanup use indexes, not the stored content',async t=>{
 test('share creation is limited to 20 per 10 minutes per network',async t=>{let time=0;const api=await start(t,{now:()=>time});
   for(let i=0;i<20;i++)assert.equal((await api('shares',{items})).status,201);
   assert.equal((await api('shares',{items})).status,429);time=600001;assert.equal((await api('shares',{items})).status,201)});
+test('rate limits survive a restart and store no addresses',async t=>{
+  const file=path.join(fs.mkdtempSync(path.join(os.tmpdir(),'cc-')),'c.db');let api=await start(t,{db:file,trustProxy:true});
+  const c=await api('shares',{items,password:'right'},'9.9.9.9');
+  for(let i=0;i<10;i++)await api('retrieve',{code:'WRONG'},'7.7.7.7');
+  for(let i=0;i<20;i++)await api('retrieve',{code:c.code,password:'no'},'10.0.0.'+i);
+  api=await start(t,{db:file,trustProxy:true});
+  assert.equal((await api('retrieve',{code:'WRONG'},'7.7.7.7')).status,429);
+  assert.equal((await api('retrieve',{code:c.code,password:'right'},'8.8.8.8')).status,429);
+  const d=new DatabaseSync(file);t.after(()=>d.close());const keys=d.prepare('SELECT k FROM limits').all();
+  assert.ok(keys.length);assert.ok(keys.every(r=>/^[0-9a-f]{64}$/.test(String(r.k))))});
+test('rate limit counters expire and are removed',async t=>{let time=0;const file=path.join(fs.mkdtempSync(path.join(os.tmpdir(),'cc-')),'c.db'),api=await start(t,{db:file,now:()=>time});
+  for(let i=0;i<10;i++)await api('retrieve',{code:'WRONG'});assert.equal((await api('retrieve',{code:'WRONG'})).status,429);
+  time=60001;assert.equal((await api('retrieve',{code:'WRONG'})).status,404);
+  time=1e7;await api('status',{shares:[]});const d=new DatabaseSync(file);t.after(()=>d.close());assert.equal(d.prepare('SELECT COUNT(*) c FROM limits').get().c,1)});

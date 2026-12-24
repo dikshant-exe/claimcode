@@ -8,7 +8,7 @@ The web app has Send, Receive and History views, QR codes, ZIP download and loca
 
 Env: PORT, HOST, DB_PATH, TRUST_PROXY=1 (only behind one reverse proxy).
 See `deploy/README.md` to deploy and `WORK_PLAN.md` for status.
-Deploy on a host with HTTPS and a persistent disk. Run one instance (rate limits are in memory).
+Deploy on a host with HTTPS and a persistent disk. Run one instance (upload and download slots are in memory).
 Behind nginx, start with `HOST=127.0.0.1 TRUST_PROXY=1 npm start` and use `deploy/nginx.conf`.
 API (JSON POST): /api/shares {items,minutes,password,once}; /api/retrieve {code,password}; /api/revoke {code,owner}; /api/status {shares:[{code,owner}]} returns {active:[boolean]} (30 per request, 30 requests per minute).
 Codes are 10 characters (about 49 bits) and stored hashed. Content is stored unencrypted in SQLite.

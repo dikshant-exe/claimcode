@@ -22,11 +22,12 @@ function createApp({db:file=':memory:',now=Date.now,trustProxy=false,quota=500e6
   // Indexes only: the table is unchanged, so an older version can still open the database.
   db.exec('CREATE INDEX IF NOT EXISTS shares_expiry ON shares(expires);CREATE INDEX IF NOT EXISTS shares_usage ON shares(src,LENGTH(CAST(items AS BLOB)))');
   db.exec('PRAGMA secure_delete=ON');
+  // Rate limit counters live in the database so a restart does not reset them. Keys are hashed: no addresses are stored.
+  db.exec('CREATE TABLE IF NOT EXISTS limits(k TEXT PRIMARY KEY,n INTEGER,until INTEGER)');
+  const used_=k=>/** @type {any} */(db.prepare('SELECT n FROM limits WHERE k=? AND until>=?').get(sha(k),now()))?.n||0;
+  const bump=(k,win)=>/** @type {any} */(db.prepare('INSERT INTO limits VALUES(?1,1,?3) ON CONFLICT(k) DO UPDATE SET n=CASE WHEN until<?2 THEN 1 ELSE n+1 END,until=CASE WHEN until<?2 THEN ?3 ELSE until END RETURNING n').get(sha(k),now(),now()+win)).n;
   let inflight=0,downloads=0;const uploading=new Map(),fetching=new Map();
-  /** @type {Map<string,{n:number,until:number}>} */
-  const hits=new Map();
-  const count=(k,win)=>{let h=/** @type {{n:number,until:number}} */(hits.get(k));if(!h||now()>h.until)hits.set(k,h={n:0,until:now()+win});return h};
-  const sweep=()=>{try{db.prepare('DELETE FROM shares WHERE expires<=?').run(now())}catch(e){console.error('cleanup failed:',e.message)}for(const[k,h]of hits)if(now()>h.until)hits.delete(k)};
+  const sweep=()=>{try{db.prepare('DELETE FROM shares WHERE expires<=?').run(now())}catch(e){console.error('cleanup failed:',e.message)}try{db.prepare('DELETE FROM limits WHERE until<?').run(now())}catch(e){console.error('cleanup failed:',e.message)}};
   const timer=setInterval(sweep,60000);timer.unref();
   const send=(res,status,body,type='application/json')=>{res.writeHead(status,{'Content-Type':type,'Cache-Control':res.getHeader('Cache-Control')||'no-store','X-Content-Type-Options':'nosniff','Referrer-Policy':'no-referrer','X-Frame-Options':'DENY','X-Robots-Tag':type.startsWith('text/html')&&status===200?'all':'noindex','Content-Security-Policy':"default-src 'self'; img-src 'self' data:; media-src data:; frame-ancestors 'none'; base-uri 'none'; form-action 'self'",'Cross-Origin-Opener-Policy':'same-origin','Cross-Origin-Resource-Policy':'same-origin','Permissions-Policy':'camera=(), microphone=(), geolocation=()'});res.end(type==='application/json'?JSON.stringify(body):body)};
   const read=(req,limit)=>new Promise((ok,no)=>{const c=[];let n=0;const t=setTimeout(()=>fail(408),uploadMs);
@@ -54,7 +55,7 @@ function createApp({db:file=':memory:',now=Date.now,trustProxy=false,quota=500e6
     }else b=await read(req,4096);
     if(!b||typeof b!=='object')throw 400;sweep();
     if(req.url==='/api/shares'){
-      const c=count('c'+ip,600000);if(++c.n>20)return send(res,429,{error:'Too many shares. Try again later.'});
+      if(bump('c'+ip,600000)>20)return send(res,429,{error:'Too many shares. Try again later.'});
       const items=b.items;let size=0;
       if(!Array.isArray(items)||!items.length||items.length>30)return send(res,400,{error:'Add 1 to 30 items.'});
       if(items.some(i=>i?.kind==='text'&&str(i.text).length>200000))return send(res,413,{error:'Each text item is limited to 200,000 characters.'});
@@ -80,11 +81,11 @@ function createApp({db:file=':memory:',now=Date.now,trustProxy=false,quota=500e6
       return send(res,201,{code:k,owner,expires});
     }
     if(req.url==='/api/retrieve'){
-      const f=count('r'+ip,60000);if(f.n>=10)return send(res,429,{error:'Too many attempts. Wait a minute.'});
+      if(used_('r'+ip)>=10)return send(res,429,{error:'Too many attempts. Wait a minute.'});
       const id=sha(norm(b.code)),r=/** @type {any} */(db.prepare('SELECT * FROM shares WHERE id=? AND expires>?').get(id,now()));
-      if(!r){f.n++;return send(res,404,{error:'No clipboard found. Check the code; it may have expired.'})}
-      const g=count('p'+id,900000);if(r.pw&&g.n>=20)return send(res,429,{error:'Too many password attempts. Try again in 15 minutes.'});
-      if(r.pw&&!(typeof b.password==='string'&&crypto.timingSafeEqual(hashPw(b.password.slice(0,100),r.salt),r.pw))){if(b.password){f.n++;g.n++}return send(res,401,{error:'Enter the correct password.',password:true})}
+      if(!r){bump('r'+ip,60000);return send(res,404,{error:'No clipboard found. Check the code; it may have expired.'})}
+      if(r.pw&&used_('p'+id)>=20)return send(res,429,{error:'Too many password attempts. Try again in 15 minutes.'});
+      if(r.pw&&!(typeof b.password==='string'&&crypto.timingSafeEqual(hashPw(b.password.slice(0,100),r.salt),r.pw))){if(b.password){bump('r'+ip,60000);bump('p'+id,900000)}return send(res,401,{error:'Enter the correct password.',password:true})}
       const mine=fetching.get(ip)||0;
       if(downloads>=maxDownloads||mine>=addrDownloads)return busy(res,'The server is busy. Try again shortly.');
       downloads++;fetching.set(ip,mine+1);res.once('close',()=>{downloads--;const left=fetching.get(ip)-1;if(left)fetching.set(ip,left);else fetching.delete(ip)});res.setTimeout(60000,()=>res.destroy());
@@ -93,7 +94,7 @@ function createApp({db:file=':memory:',now=Date.now,trustProxy=false,quota=500e6
     }
     if(req.url==='/api/status'){
       // Lets a sender see whether their own shares still exist. Needs the owner token; returns no content.
-      const s=count('s'+ip,60000);if(++s.n>30)return send(res,429,{error:'Too many requests. Wait a minute.'});
+      if(bump('s'+ip,60000)>30)return send(res,429,{error:'Too many requests. Wait a minute.'});
       if(!Array.isArray(b.shares)||b.shares.length>30)return send(res,400,{error:'Invalid request.'});
       const find=db.prepare('SELECT 1 FROM shares WHERE id=? AND owner=? AND expires>?');
       return send(res,200,{active:b.shares.map(x=>!!find.get(sha(norm(x?.code)),sha(str(x?.owner)),now()))});
