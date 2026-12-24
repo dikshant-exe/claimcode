@@ -204,3 +204,4 @@ footer a{margin-left:12px}
 /* Holds the first text box’s place until the script adds it, so the page does not jump. */
 .items.booting{display:block;min-height:222px}.item:only-child .moves{display:none}
 @media(max-width:480px){.tabs button{white-space:nowrap;font-size:.84rem;padding-inline:2px}.tabs .count{margin-left:2px}}
+@media(max-width:380px){.tabs{flex-wrap:wrap}.tabs button{flex:1 1 40%}}
