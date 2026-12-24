@@ -19,4 +19,5 @@ These steps have **not** yet been run on a real host.
 - Shares are temporary. Backups would keep content after it was meant to be deleted, so don't back up
   the database unless you also tell users.
 - Update: replace the files and `systemctl restart claimcode`. Requests in flight get 10 seconds to finish.
-- Roll back: put the previous files back. The database stays readable by earlier versions since `aafae36`.
+- Roll back: put the previous files back. The database stays readable by earlier versions since `aafae36`, but versions without open limits treat limited shares as unlimited until they expire.
+- Set `PUBLIC_URL=https://your-domain` in the service file for the canonical link, social image and sitemap.

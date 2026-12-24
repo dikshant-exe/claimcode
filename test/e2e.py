@@ -23,7 +23,7 @@ CLIPBOARD = BROWSER == 'chromium' and U.startswith('http://localhost')
 with sync_playwright() as p:
     browser = getattr(p, BROWSER).launch(); errors = []
     def context(w=1280, scheme='light', **kw):
-        c = browser.new_context(viewport={'width': w, 'height': 900}, color_scheme=scheme, accept_downloads=True, ignore_https_errors=True, **kw)
+        c = browser.new_context(viewport={'width': w, 'height': 900}, color_scheme=scheme, accept_downloads=True, ignore_https_errors=True, service_workers='block', **kw)
         if CLIPBOARD: c.grant_permissions(['clipboard-read', 'clipboard-write'], origin=U)
         return c
     def open_page(c, path=''):
@@ -191,7 +191,7 @@ with sync_playwright() as p:
     a.click('#tab-send')
     a.route('**/api/shares', lambda route: route.abort()); a.click('#make'); expect(a.locator('#sendError')).to_contain_text('Could not reach'); a.unroute('**/api/shares')
     a.route('**/api/shares', lambda route: route.fulfill(status=503, content_type='application/json', body='{"error":"The server is busy. Try again shortly."}'))
-    a.click('#make'); expect(a.locator('#sendError')).to_contain_text('busy'); a.unroute('**/api/shares')
+    a.click('#make'); expect(a.locator('#sendError')).to_contain_text('busy'); expect(a.locator('#make')).to_have_text('Try again'); a.unroute('**/api/shares')
     held = []; a.route('**/api/shares', lambda route: held.append(route)); a.click('#make'); expect(a.locator('#progress')).to_be_visible(); expect(a.locator('#make')).to_be_disabled()
     a.click('#cancel'); expect(a.locator('#sendError')).to_contain_text('cancelled'); expect(a.locator('#make')).to_be_enabled()
     expect(a.locator('#items textarea')).to_have_value('unsent draft'); held[0].abort(); a.unroute('**/api/shares')
@@ -314,4 +314,30 @@ with sync_playwright() as p:
         g.goto(U + '/'); g.evaluate('navigator.serviceWorker.ready'); g.reload(); c.set_offline(True); g.reload(); expect(g.locator('#make')).to_be_visible(); c.set_offline(False)
     assert not errors, errors
     print(f'E2E LIBRARY PASS ({BROWSER})')
+    browser.close()
+# The specification's numbered scenarios 1 to 10: one item of each type, sent in one browser and opened in another.
+with sync_playwright() as p:
+    browser = getattr(p, BROWSER).launch(); errors = []
+    def fresh():
+        g = browser.new_context(ignore_https_errors=True, accept_downloads=True, service_workers='block').new_page()
+        g.on('pageerror', lambda e: errors.append(str(e))); g.goto(U + '/'); return g
+    cases = [('number', '9801234567890'), ('plain text', 'Meet at the gate at five.'), ('URL', 'https://example.com/a?b=1&c=2'), ('code', 'for (const x of list) {\n  print(x);\n}')]
+    files = [('image', 'dot.png', 'image/png', PNG), ('file', 'data.bin', 'application/octet-stream', bytes(range(256)))]
+    for name, value in cases + [(n, None) for n, *_ in files]:
+        sender = fresh()
+        if value is not None: sender.locator('#items textarea').fill(value)
+        else:
+            _, filename, mime, content = next(x for x in files if x[0] == name)
+            sender.locator('#files').set_input_files([{'name': filename, 'mimeType': mime, 'buffer': content}])
+        sender.click('#make'); expect(sender.locator('#ticket output')).to_be_visible(); code = sender.locator('#ticket output').inner_text()
+        sender.context.close()  # the sender does not need to stay online
+        receiver = fresh(); receiver.click('#tab-receive'); receiver.fill('#code', code); receiver.press('#code', 'Enter')
+        expect(receiver.locator('#result .got')).to_have_count(1)
+        if value is not None: assert receiver.locator('#result .got pre:not(.gutter)').evaluate('e => e.textContent') == value, name
+        if value is None:
+            with receiver.expect_download() as d: receiver.get_by_role('button', name='Download ' + filename).click()
+            assert open(d.value.path(), 'rb').read() == content, name
+        receiver.context.close()
+    assert not errors, errors
+    print(f'E2E SCENARIOS PASS ({BROWSER})')
     browser.close()

@@ -11,7 +11,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with: {node-version: 22}
-      - run: node --check server.js && node --check public/app.js
+      - run: for f in server.js public/*.js scripts/*.mjs; do node --check "$f" || exit 1; done
       - run: npm install --no-save --no-package-lock typescript@6.0.3 @types/node@22 && npx tsc -p jsconfig.json
       - run: npm test
       - run: npm install --no-save --no-package-lock typescript@6.0.3 @types/node@22 axe-core@4.11.0

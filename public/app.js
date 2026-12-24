@@ -143,8 +143,8 @@ function moveButtons(box) {
     control.focus();
   };
   const up = button('↑', () => move(true, up), 'quiet icon'), down = button('↓', () => move(false, down), 'quiet icon');
-  up.ariaLabel = 'Move up';
-  down.ariaLabel = 'Move down';
+  up.title = up.ariaLabel = 'Move up';
+  down.title = down.ariaLabel = 'Move down';
   return el('span', { className: 'moves' }, up, down);
 }
 /** The composer's items, in screen order. @returns {any[]} */
@@ -333,6 +333,7 @@ async function create() {
   make.textContent = 'Creating…';
   let cancelled = false;
   $('#cancel').onclick = () => { cancelled = true; upload?.abort(); };
+  let failed = false;
   try {
     const draft = draftItems();
     const texts = draft.filter(i => i.kind === 'text'), chosen = draft.filter(i => i.kind === 'file').map(i => i.file);
@@ -359,10 +360,10 @@ async function create() {
     if (!options.once && !options.password) for (const t of texts) Library.add(t.text, t.as, false).catch(() => {});
     Library.draft.set([]).catch(() => {});
     showTicket(share, true);
-  } catch (e) { error.textContent = e.message; }
+  } catch (e) { error.textContent = e.message; failed = !cancelled; }
   $('#progress').hidden = true;
   make.disabled = false;
-  make.textContent = 'Create share';
+  make.textContent = failed && draftItems().length ? 'Try again' : 'Create share';
   creating = false;
 }
 $('#options').onsubmit = e => { e.preventDefault(); create(); };
