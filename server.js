@@ -39,7 +39,7 @@ function createApp({db:file=':memory:',now=Date.now,trustProxy=false,quota=500e6
     req.on('end',()=>{clearTimeout(t);try{ok(JSON.parse(Buffer.concat(c).toString()))}catch{no(400)}});
     req.on('error',()=>fail(400));req.on('close',()=>{if(!req.complete)fail(400)})});
   const busy=(res,msg)=>{res.setHeader('Retry-After','10');res.setHeader('Connection','close');send(res,503,{error:msg})};
-  const files=Object.fromEntries([['index.html','text/html; charset=utf-8'],['app.js','text/javascript'],['theme.js','text/javascript'],['zip.js','text/javascript'],['detect.js','text/javascript'],['vendor/qrcode.js','text/javascript'],['style.css','text/css'],['favicon.svg','image/svg+xml'],['fonts/bricolage.woff2','font/woff2'],['fonts/instrument.woff2','font/woff2']].map(([f,t])=>['/'+(f==='index.html'?'':f),[f,t]]));
+  const files=Object.fromEntries([['index.html','text/html; charset=utf-8'],['app.js','text/javascript'],['theme.js','text/javascript'],['zip.js','text/javascript'],['detect.js','text/javascript'],['library.js','text/javascript'],['commands.js','text/javascript'],['vendor/qrcode.js','text/javascript'],['style.css','text/css'],['favicon.svg','image/svg+xml'],['fonts/bricolage.woff2','font/woff2'],['fonts/instrument.woff2','font/woff2']].map(([f,t])=>['/'+(f==='index.html'?'':f),[f,t]]));
   const server=http.createServer(async(req,res)=>{try{
     if((req.method==='GET'||req.method==='HEAD')&&files[String(req.url).split('?')[0]]){const[f,t]=files[String(req.url).split('?')[0]];if(t==='font/woff2')res.setHeader('Cache-Control','public, max-age=604800');return send(res,200,fs.readFileSync(path.join(__dirname,'public',f)),t)}
     // A mistyped address in a browser gets a page with a way back, not raw JSON.

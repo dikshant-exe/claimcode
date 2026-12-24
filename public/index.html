@@ -18,6 +18,7 @@
     <a href="#privacy">Privacy</a>
     <a href="#faq">Questions</a>
   </nav>
+  <button type="button" id="commandButton" class="btn" aria-keyshortcuts="Control+K Meta+K">Commands</button>
   <button type="button" id="theme" class="btn">Dark theme</button>
 </header>
 
@@ -31,7 +32,8 @@
   <div class="tabs" role="tablist" aria-label="Workspace">
     <button type="button" role="tab" id="tab-send" aria-controls="send" aria-selected="true">Send</button>
     <button type="button" role="tab" id="tab-receive" aria-controls="receive" aria-selected="false" tabindex="-1">Receive</button>
-    <button type="button" role="tab" id="tab-history" aria-controls="history" aria-selected="false" tabindex="-1">History <span id="historyCount" class="count" hidden></span></button>
+    <button type="button" role="tab" id="tab-library" aria-controls="library" aria-selected="false" tabindex="-1">Library</button>
+    <button type="button" role="tab" id="tab-history" aria-controls="history" aria-selected="false" tabindex="-1">My shares <span id="historyCount" class="count" hidden></span></button>
   </div>
 
   <div id="send" class="panel" role="tabpanel" aria-labelledby="tab-send">
@@ -45,10 +47,12 @@
         </div>
         <div class="composer-foot">
           <p class="meter" id="meter"></p>
+          <button type="button" id="saveDraft" class="btn quiet">Save text to library</button>
           <button type="button" id="preview" class="btn quiet">Preview</button>
           <button type="button" id="clearAll" class="btn quiet">Clear all</button>
         </div>
         <p class="hint" id="note" role="status"></p>
+        <p class="hint">Text is kept as a draft in this browser until you share or clear it. Files are not kept.</p>
       </div>
       <form id="options" class="options" aria-label="Share settings">
         <fieldset>
@@ -106,6 +110,24 @@
       <p class="hint" id="getHint">Type the 10-character code, or paste the whole link. A link fills the code in and waits for you to open it.</p>
     </form>
     <div id="result" class="result" tabindex="-1"></div>
+  </div>
+
+  <div id="library" class="panel" role="tabpanel" aria-labelledby="tab-library" hidden>
+    <div class="history-tools library-tools">
+      <div class="field"><label for="clipSearch">Search your library</label><input id="clipSearch" type="search" placeholder="Words, title or collection"></div>
+      <label class="field">Show<select id="clipView"><option value="">Everything</option><option value="saved">Saved</option><option value="pinned">Pinned</option><option value="favorite">Favorites</option><option value="trash">Recently deleted</option></select></label>
+      <label class="field">Type<select id="typeFilter"><option value="">All types</option></select></label>
+      <label class="field">Collection<select id="collectionFilter"></select></label>
+    </div>
+    <div class="actions">
+      <button type="button" id="newClip" class="btn primary">New note</button>
+      <button type="button" id="shareShown" class="btn">Share what is shown</button>
+      <button type="button" id="exportClips" class="btn">Export</button>
+      <button type="button" id="clearRecent" class="btn">Clear recent</button>
+    </div>
+    <p class="hint" id="libraryNote">The library lives only in this browser. Clearing site data removes it. Deleted entries can be restored for 30 days.</p>
+    <h2 class="sr">Entries</h2>
+    <ul id="clips" class="history"></ul>
   </div>
 
   <div id="history" class="panel" role="tabpanel" aria-labelledby="tab-history" hidden>
@@ -172,11 +194,42 @@
 <div id="overlay" class="overlay" hidden><p>Drop to add files</p></div>
 <p id="msg" class="toast" role="status"></p>
 <dialog id="previewDialog" aria-labelledby="previewTitle"><form method="dialog"><button class="btn">Close</button></form><h2 id="previewTitle">What the other person gets</h2><div id="previewList" class="result"></div></dialog>
+<dialog id="clipDialog" class="sheet" aria-labelledby="clipTitle">
+  <form id="clipForm" class="options">
+    <h2 id="clipTitle">New note</h2>
+    <div class="field"><label for="clipName">Title <span class="muted">(optional)</span></label><input id="clipName" maxlength="80" autocomplete="off"></div>
+    <div class="field"><label for="clipText">Text</label><textarea id="clipText" maxlength="200000"></textarea></div>
+    <div class="field"><label for="clipCollection">Collection <span class="muted">(optional)</span></label><input id="clipCollection" maxlength="40" list="collectionNames" autocomplete="off"><datalist id="collectionNames"></datalist></div>
+    <p class="error" id="clipError" role="alert"></p>
+    <div class="actions"><button class="btn primary">Save</button><button type="button" id="clipCancel" class="btn">Cancel</button></div>
+  </form>
+</dialog>
+<dialog id="commands" class="sheet" aria-label="Command menu">
+  <input id="commandSearch" type="text" role="combobox" aria-expanded="true" aria-controls="commandList" aria-label="Find a command" placeholder="Type a command" autocomplete="off">
+  <ul id="commandList" role="listbox" aria-label="Commands"></ul>
+</dialog>
+<dialog id="help" class="sheet" aria-labelledby="helpTitle">
+  <form method="dialog"><button class="btn">Close</button></form>
+  <h2 id="helpTitle">Keyboard shortcuts</h2>
+  <dl class="keys">
+    <div><dt><kbd>Ctrl or ⌘ + K</kbd></dt><dd>Command menu</dd></div>
+    <div><dt><kbd>Ctrl or ⌘ + Enter</kbd></dt><dd>Create the share, while in the composer</dd></div>
+    <div><dt><kbd>N</kbd></dt><dd>Add text to the share</dd></div>
+    <div><dt><kbd>R</kbd></dt><dd>Open a code</dd></div>
+    <div><dt><kbd>/</kbd></dt><dd>Search the library</dd></div>
+    <div><dt><kbd>C</kbd></dt><dd>Copy the focused library entry or received text</dd></div>
+    <div><dt><kbd>Esc</kbd></dt><dd>Close a window</dd></div>
+    <div><dt><kbd>?</kbd></dt><dd>This list</dd></div>
+  </dl>
+  <label class="switch"><input id="singleKeys" type="checkbox" role="switch"><span><strong>Single-key shortcuts</strong><small>Turn off if they clash with speech input.</small></span></label>
+</dialog>
 <dialog id="viewer" aria-label="Image preview"><form method="dialog"><button class="btn">Close</button></form><img alt=""></dialog>
 <noscript><p class="wrap">Claimcode needs JavaScript.</p></noscript>
 <script src="/vendor/qrcode.js"></script>
 <script src="/zip.js"></script>
 <script src="/detect.js"></script>
 <script src="/app.js"></script>
+<script src="/library.js"></script>
+<script src="/commands.js"></script>
 </body>
 </html>

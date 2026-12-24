@@ -1,7 +1,7 @@
 # Browser tests. Needs: pip install playwright==1.63.0 zxing-cpp==2.3.0 pillow, and a fresh server (npm start).
 # Accessibility checks also run when axe-core is installed (npm install --no-save axe-core@4.11.0).
 # The server allows 20 new shares per 10 minutes per address, so restart it between runs.
-import io, os, re, shutil, subprocess, wave, zipfile
+import io, json, os, re, shutil, subprocess, wave, zipfile
 import zxingcpp
 from PIL import Image
 from playwright.sync_api import sync_playwright, expect, TimeoutError as PlaywrightTimeout
@@ -234,4 +234,67 @@ with sync_playwright() as p:
             c.close()
     assert not errors, errors
     print(f'E2E PASS ({BROWSER})' + ('' if AXE else ' (accessibility checks skipped: axe-core not installed)'))
+    browser.close()
+# Library, draft, command menu and shortcuts, in a fresh browser session.
+with sync_playwright() as p:
+    browser = getattr(p, BROWSER).launch(); errors = []
+    c = browser.new_context(viewport={'width': 1280, 'height': 900}, ignore_https_errors=True, accept_downloads=True)
+    if CLIPBOARD: c.grant_permissions(['clipboard-read', 'clipboard-write'], origin=U)
+    g = c.new_page(); g.on('pageerror', lambda e: errors.append(str(e))); g.goto(U + '/')
+    rows = g.locator('#clips li.clip')
+    # The draft survives a reload, and clearing removes it
+    g.locator('#items textarea').fill('draft survives'); g.wait_for_timeout(600); g.reload()
+    expect(g.locator('#items textarea')).to_have_value('draft survives')
+    g.click('#saveDraft'); expect(g.locator('#msg')).to_contain_text('Saved 1 item')
+    g.click('#saveDraft'); expect(g.locator('#msg')).to_contain_text('Already in your library')
+    g.click('#clearAll'); g.click('text=Yes, clear everything'); g.wait_for_timeout(300); g.reload(); expect(g.locator('#items textarea')).to_have_value('')
+    # Notes, collections, search, filters, pin, favourite
+    g.click('#tab-library'); expect(rows).to_have_count(1)
+    g.click('#newClip'); g.click('#clipDialog button.primary'); expect(g.locator('#clipError')).to_contain_text('Write something')
+    g.fill('#clipName', 'Bank details form'); g.fill('#clipText', 'https://example.com/form'); g.fill('#clipCollection', 'Office'); g.click('#clipDialog button.primary')
+    expect(rows).to_have_count(2)
+    g.fill('#clipSearch', 'bank'); expect(rows).to_have_count(1); g.fill('#clipSearch', '')
+    g.select_option('#collectionFilter', 'Office'); expect(rows).to_have_count(1); g.select_option('#collectionFilter', '')
+    g.select_option('#typeFilter', 'url'); expect(rows).to_have_count(1); g.select_option('#typeFilter', '')
+    form = rows.filter(has_text='Bank details form')
+    form.get_by_role('button', name='Pin').click(); expect(g.locator('#clips li.day h3').first).to_have_text('Pinned'); expect(g.locator('#clips li.day h3').nth(1)).to_have_text('Today')
+    form.get_by_role('button', name='Favorite').click(); g.select_option('#clipView', 'favorite'); expect(rows).to_have_count(1); g.select_option('#clipView', '')
+    form.get_by_role('button', name='Edit').click(); g.fill('#clipName', 'Office form'); g.click('#clipDialog button.primary'); expect(rows.first).to_contain_text('Office form')
+    # Delete, restore, delete for good
+    other = rows.filter(has_text='draft survives'); other.get_by_role('button', name='Delete').click(); expect(rows).to_have_count(1)
+    g.select_option('#clipView', 'trash'); expect(rows).to_have_count(1); rows.get_by_role('button', name='Restore').click(); expect(rows).to_have_count(0); g.select_option('#clipView', '')
+    expect(rows).to_have_count(2)
+    # Copy with the keyboard, export, share a selection
+    rows.filter(has_text='Office form').focus(); g.keyboard.press('c'); expect(rows.filter(has_text='Office form')).to_contain_text('copied 1 time')
+    if CLIPBOARD: assert g.evaluate('navigator.clipboard.readText()') == 'https://example.com/form'
+    with g.expect_download() as d: g.click('#exportClips')
+    assert sorted(x['text'] for x in json.load(open(d.value.path()))) == ['draft survives', 'https://example.com/form']
+    g.click('#shareShown'); expect(g.locator('#send')).to_be_visible(); expect(g.locator('#items textarea')).to_have_count(2)
+    # Shared text appears as recent; one-time shares are not recorded
+    g.locator('#items textarea').first.fill('recent from a share'); g.click('#make'); expect(g.locator('#ticket output')).to_be_visible(); g.click('text=New share')
+    g.locator('#items textarea').fill('secret once'); g.click('#once'); g.click('#make'); expect(g.locator('#ticket output')).to_be_visible()
+    g.click('#tab-library'); expect(rows.filter(has_text='recent from a share')).to_have_count(1); expect(rows.filter(has_text='secret once')).to_have_count(0)
+    g.click('#clearRecent'); g.click('text=Yes, clear recent'); expect(rows.filter(has_text='recent from a share')).to_have_count(0); expect(rows.filter(has_text='Office form')).to_have_count(1)
+    # Command menu and single keys
+    g.keyboard.press('Control+k'); expect(g.locator('#commands')).to_be_visible()
+    g.keyboard.type('open a'); expect(g.locator('#commandList li')).to_have_count(1); g.keyboard.press('Enter'); expect(g.locator('#receive')).to_be_visible(); expect(g.locator('#code')).to_be_focused()
+    g.keyboard.type('r'); expect(g.locator('#code')).to_have_value('R')  # typing is never hijacked
+    g.locator('#tab-receive').focus(); g.keyboard.press('/'); expect(g.locator('#clipSearch')).to_be_focused()
+    g.locator('#tab-library').focus(); g.keyboard.press('?'); expect(g.locator('#help')).to_be_visible(); g.click('#singleKeys'); g.keyboard.press('Escape')
+    g.locator('#tab-library').focus(); g.keyboard.press('r'); expect(g.locator('#library')).to_be_visible()
+    g.click('#commandButton'); g.keyboard.press('ArrowDown'); g.keyboard.press('ArrowUp'); expect(g.locator('#commandList li').first).to_have_attribute('aria-selected', 'true'); g.keyboard.press('Escape')
+    # Accessibility and layout
+    if AXE:
+        def check(what):
+            g.wait_for_timeout(100); g.evaluate('Promise.all(document.getAnimations().map(a => a.finished.catch(() => {})))'); g.evaluate(AXE)
+            bad = g.evaluate('axe.run().then(r => r.violations.map(v => v.id + " " + v.nodes.map(n => n.target.join()).join(";")))'); assert not bad, (what, bad)
+        for theme in ('light', 'dark'):
+            check(('library', theme))
+            g.click('#newClip'); check(('note dialog', theme)); g.keyboard.press('Escape')
+            g.click('#commandButton'); check(('commands', theme)); g.keyboard.press('Escape')
+            g.click('#theme')
+    for w in (320, 390, 768):
+        g.set_viewport_size({'width': w, 'height': 800}); assert g.evaluate('document.documentElement.scrollWidth <= innerWidth'), w
+    assert not errors, errors
+    print(f'E2E LIBRARY PASS ({BROWSER})')
     browser.close()

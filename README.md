@@ -40,3 +40,9 @@ Use Node 22.24.0 or a later security release.
 
 ## Not built
 Accounts, object storage, history synced between devices, collections, PWA, SEO.
+
+## Local library and shortcuts
+
+The Library tab, the unsent draft and recent entries are stored in the browser (IndexedDB) and are never uploaded. Text from a share is added as recent, except for one-time and password-protected shares. Unkept recent entries are capped at 200; deleted entries can be restored for 30 days. Ctrl or Command + K opens the command menu; press ? for all shortcuts, where single-key shortcuts can be switched off.
+
+Rollback note: a server older than open limits ignores them, so limited shares would become unlimited until they expire.

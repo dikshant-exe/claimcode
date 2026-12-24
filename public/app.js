@@ -59,6 +59,7 @@ function show(name, focus = false) {
     if (on && focus) tab.focus();
   }
   if (name === 'history') { renderHistory(); refreshStatus(); }
+  if (name === 'library') loadLibrary();
 }
 tabs.forEach((tab, i) => {
   tab.onclick = () => show(tab.id.slice(4));
@@ -164,9 +165,41 @@ function warnDuplicate() {
   $('#note').textContent = twice ? 'The same item is in this share twice.' : '';
 }
 /** Called after anything in the composer changes. */
+let draftTimer, draftTouched = false;
 function changed() {
   meter();
+  clearTimeout(draftTimer);
+  // Nothing typed yet (start-up or a reset) must not overwrite the stored draft.
+  if (draftItems().length || draftTouched) { draftTouched = true; draftTimer = setTimeout(saveDraftNow, 300); }
 }
+// Only text is kept: files can be large and are easy to add again.
+function saveDraftNow() {
+  clearTimeout(draftTimer);
+  if (draftTouched && typeof Library !== 'undefined') Library.draft.set(draftItems().filter(i => i.kind === 'text').map(i => ({ text: i.text, as: i.as }))).catch(() => {});
+}
+addEventListener('pagehide', saveDraftNow);
+/** Puts library entries into the share being written, after what is already there. */
+function useClips(clips) {
+  if (!$('#ticket').hidden) closeTicket();
+  show('send');
+  const empty = textareas().filter(t => !t.value);
+  let added = 0;
+  for (const c of clips) {
+    if (files.length + textareas().filter(t => t.value).length >= MAX_ITEMS) break;
+    empty.shift()?.closest('.item')?.remove();
+    addText(false, c.text, c.as);
+    added++;
+  }
+  say(added === clips.length ? `Added ${plural(added, 'item')} to the share.` : `Added ${added} of ${clips.length}. A share holds up to ${MAX_ITEMS} items.`);
+  $('#make').focus();
+}
+$('#saveDraft').onclick = async () => {
+  const texts = draftItems().filter(i => i.kind === 'text');
+  if (!texts.length) return $('#sendError').textContent = 'There is no text to save yet.';
+  let repeats = 0;
+  for (const t of texts) if ((await Library.add(t.text, t.as, true)).duplicate) repeats++;
+  say(repeats === texts.length ? 'Already in your library.' : `Saved ${plural(texts.length, 'item')} to your library.`);
+};
 const extension = name => (name.includes('.') ? String(name.split('.').pop()).slice(0, 4) : 'file').toUpperCase();
 const RASTER = /^image\/(png|jpeg|gif|webp)$/;
 const dataUrl = blob => new Promise((ok, no) => {
@@ -200,6 +233,7 @@ function resetComposer() {
   files = [];
   $('#items').replaceChildren();
   $('#options').reset();
+  $('#maxViews').disabled = false;
   reveal($('[data-reveal=newpw]'), false);
   $('#sendError').textContent = '';
   $('#note').textContent = '';
@@ -236,8 +270,8 @@ $('#options').onchange = () => { expiryHint(); $('#maxViews').disabled = $('#onc
 
 $('#clearAll').onclick = e => {
   const control = e.target;
-  if (!draftItems().length) return resetComposer();
-  if (control.dataset.sure) { delete control.dataset.sure; control.textContent = 'Clear all'; resetComposer(); return say('Cleared.'); }
+  if (!draftItems().length) { Library.draft.set([]).catch(() => {}); return resetComposer(); }
+  if (control.dataset.sure) { delete control.dataset.sure; control.textContent = 'Clear all'; resetComposer(); Library.draft.set([]).catch(() => {}); return say('Cleared.'); }
   control.dataset.sure = 'yes';
   control.textContent = 'Yes, clear everything';
   setTimeout(() => { delete control.dataset.sure; control.textContent = 'Clear all'; }, 4000);
@@ -314,6 +348,9 @@ async function create() {
       maxViews: options.once ? undefined : options.maxViews, label: $('#label').value.trim(), summary, names: chosen.map(f => f.name)
     };
     remember(share);
+    // Shared text shows up as recent in the library. One-time and password shares are left out on purpose.
+    if (!options.once && !options.password) for (const t of texts) Library.add(t.text, t.as, false).catch(() => {});
+    Library.draft.set([]).catch(() => {});
     showTicket(share, true);
   } catch (e) { error.textContent = e.message; }
   $('#progress').hidden = true;
@@ -517,12 +554,14 @@ function viewImage(src, alt) {
 }
 function card(item, n) {
   if (item.kind === 'text') {
-    return el('article', { className: 'got' },
+    const card_ = el('article', { className: 'got', tabIndex: 0 },
       el('div', { className: 'item-head' }, el('h3', { textContent: `${TYPE_NAMES[item.as || detectType(item.text)]} ${n}` }),
         el('span', { className: 'muted', textContent: plural(item.text.length, 'character') }),
-        button('Copy', () => copy(item.text).then(savedOnly)),
+        Object.assign(button('Copy', () => copy(item.text).then(savedOnly)), { ariaKeyShortcuts: 'c' }),
         button('Save .txt', () => { saveBlob(new Blob([item.text], { type: 'text/plain' }), `text-${n}.txt`); savedOnly(); })),
       (item.as || detectType(item.text)) === 'code' ? numbered(item.text) : linked(item.text));
+    [...card_.querySelectorAll('button')].find(b => b.textContent === 'Copy').dataset.copy = 'yes';
+    return card_;
   }
   const bytes = decode(item.data);
   const download = button('Download', () => { saveBlob(new Blob([bytes], { type: 'application/octet-stream' }), item.name); savedOnly(); }, 'primary');
@@ -610,3 +649,13 @@ paintTheme();
 resetComposer();
 renderHistory();
 fromHash();
+// Bring back the unsent draft, unless something was typed while it loaded.
+addEventListener('DOMContentLoaded', async () => {
+  const draft = await Library.draft.get().catch(() => null);
+  if (draft?.items?.length && !draftItems().length) {
+    $('#items').replaceChildren();
+    files = [];
+    for (const i of draft.items) addText(false, i.text, i.as === detectType(i.text) ? '' : i.as);
+  }
+  if (!await Library.ready()) $('#libraryNote').textContent = 'This browser is not allowing storage, so the library will be empty after you close the page.';
+});
