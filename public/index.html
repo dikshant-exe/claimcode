@@ -7,6 +7,12 @@
 <meta name="description" content="Send text, links and files to another device with a short code or QR. No account. Shares expire on their own.">
 <link rel="icon" href="/favicon.svg" type="image/svg+xml">
 <link rel="stylesheet" href="/style.css">
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="apple-touch-icon" href="/icon-192.png">
+<meta name="theme-color" content="#14211d">
+<meta property="og:type" content="website">
+<meta property="og:title" content="Claimcode: share text and files with one code">
+<meta property="og:description" content="Send text, links and files to another device with a short code or QR. No account.">
 <script src="/theme.js"></script>
 </head>
 <body>
@@ -187,9 +193,21 @@
   <details><summary>What does “open once only” do?</summary><p>The first successful retrieval deletes the share. If the connection drops during that retrieval, the content is gone, so use it only when you can send again.</p></details>
   <details><summary>Why did my upload fail?</summary><p>An upload has 30 seconds to finish. On a slow connection, send fewer or smaller files.</p></details>
 </section>
+
+<section id="types" class="wrap split">
+  <div>
+    <h2>What you can send</h2>
+    <p>Text, numbers, phone numbers, email addresses, links and code are recognised as you type, and you can change the label. Any file can be sent. Images, audio, video and text files preview in the page, and PDFs open in your browser.</p>
+  </div>
+  <div>
+    <h2>Keeping things for later</h2>
+    <p>The <a href="#library-tab" data-open="library">Library</a> keeps notes and recent text in this browser, with search, pins and collections. <button type="button" class="linkish" id="helpLink">Keyboard shortcuts</button></p>
+    <ul id="recentLocal" class="recent" aria-label="Recently used in this browser" hidden></ul>
+  </div>
+</section>
 </main>
 
-<footer class="wrap"><p>Claimcode. Shares delete themselves.</p></footer>
+<footer class="wrap"><p>Claimcode. Shares delete themselves. <a href="/privacy">Privacy</a> <a href="/terms">Terms</a></p></footer>
 
 <div id="overlay" class="overlay" hidden><p>Drop to add files</p></div>
 <p id="msg" class="toast" role="status"></p>

@@ -193,6 +193,13 @@ function useClips(clips) {
   say(added === clips.length ? `Added ${plural(added, 'item')} to the share.` : `Added ${added} of ${clips.length}. A share holds up to ${MAX_ITEMS} items.`);
   $('#make').focus();
 }
+// The newest library entries, one press from being copied.
+async function renderRecent() {
+  const clips = (await Library.all()).filter(c => !c.deleted).sort((a, b) => b.updated - a.updated).slice(0, 3);
+  $('#recentLocal').hidden = !clips.length;
+  $('#recentLocal').replaceChildren(...clips.map(c => el('li', {}, el('span', { textContent: clipName(c) }),
+    Object.assign(button('Copy', () => copyClip(c), 'quiet'), { ariaLabel: 'Copy ' + clipName(c) }))));
+}
 $('#saveDraft').onclick = async () => {
   const texts = draftItems().filter(i => i.kind === 'text');
   if (!texts.length) return $('#sendError').textContent = 'There is no text to save yet.';
@@ -577,6 +584,18 @@ function card(item, n) {
   } else if (TEXTFILE.test(item.name)) {
     const head = new TextDecoder().decode(bytes.slice(0, 4000));
     box.append(el('details', {}, el('summary', { textContent: bytes.length > 4000 ? 'Preview the beginning' : 'Preview' }), el('pre', { textContent: head, tabIndex: 0 })));
+  } else if (String.fromCharCode(...bytes.slice(0, 5)) === '%PDF-') {
+    // The type is forced to PDF, so the browser cannot treat these bytes as a web page.
+    const open = button('Open PDF', () => {
+      const url = URL.createObjectURL(new Blob([bytes], { type: 'application/pdf' }));
+      window.open(url, '_blank', 'noopener');
+      setTimeout(() => URL.revokeObjectURL(url), 60000);
+      savedOnly();
+    });
+    open.ariaLabel = 'Open PDF ' + item.name;
+    box.append(el('div', { className: 'actions' }, open), el('p', { className: 'hint', textContent: 'Opens in your browser’s PDF viewer. Some phones download it instead.' }));
+  } else {
+    box.append(el('p', { className: 'hint', textContent: 'No preview for this type. Download it to open it.' }));
   }
   return box;
 }
@@ -649,6 +668,14 @@ paintTheme();
 resetComposer();
 renderHistory();
 fromHash();
+$('#helpLink').onclick = () => openHelp();
+for (const link of document.querySelectorAll('[data-open]')) link.addEventListener('click', e => {
+  e.preventDefault();
+  show(/** @type {HTMLElement} */ (link).dataset.open);
+  $('#workspace').scrollIntoView();
+});
+addEventListener('DOMContentLoaded', () => renderRecent().catch(() => {}));
+if ('serviceWorker' in navigator && isSecureContext) navigator.serviceWorker.register('/sw.js').catch(() => {});
 // Bring back the unsent draft, unless something was typed while it loaded.
 addEventListener('DOMContentLoaded', async () => {
   const draft = await Library.draft.get().catch(() => null);

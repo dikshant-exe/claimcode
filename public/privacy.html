@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Privacy · Claimcode</title>
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/style.css">
+<script src="/theme.js"></script>
+</head>
+<body>
+<header class="top wrap"><a class="brand" href="/"><img src="/favicon.svg" alt="" width="28" height="28">Claimcode</a></header>
+<main class="wrap doc">
+<h1>Privacy</h1>
+<p class="muted">Draft. The operator of a public copy must review this and add their name and contact before launch.</p>
+<h2>What the server stores</h2>
+<p>When you create a share, the server keeps its text and files, its expiry time, an optional password hash, a hash of the key that lets you revoke it, and any open limit. It keeps the network address the share came from, to enforce storage limits. Rate limit counters are stored under hashed keys.</p>
+<h2>How long</h2>
+<p>A share is deleted when it expires (at most 7 days), when you revoke it, or when its open limit is used up. Server backups or web server logs kept by the operator may last longer.</p>
+<h2>What stays on your device</h2>
+<p>Your library, draft, share history and theme are kept by your browser and are not uploaded. Clear this site's data to remove them.</p>
+<h2>What we do not do</h2>
+<p>Claimcode has no accounts, advertising, analytics or tracking cookies, and loads nothing from other companies.</p>
+<h2>Security limits</h2>
+<p>Shares are not end-to-end encrypted: whoever runs the server can read them. Files are not scanned for malware.</p>
+<p><a class="btn primary" href="/">Back to Claimcode</a></p>
+</main>
+</body>
+</html>

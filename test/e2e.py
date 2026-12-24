@@ -295,6 +295,23 @@ with sync_playwright() as p:
             g.click('#theme')
     for w in (320, 390, 768):
         g.set_viewport_size({'width': w, 'height': 800}); assert g.evaluate('document.documentElement.scrollWidth <= innerWidth'), w
+    # PDF offers the browser viewer; other binaries say there is no preview
+    g.set_viewport_size({'width': 1280, 'height': 900}); g.goto(U + '/')
+    g.locator('#tab-send').click()
+    g.locator('#files').set_input_files([{'name': 'doc.pdf', 'mimeType': 'application/pdf', 'buffer': b'%PDF-1.4\n%%EOF'}, {'name': 'blob.bin', 'mimeType': 'application/octet-stream', 'buffer': b'\x00\x01'}])
+    g.click('#make'); code = g.locator('#ticket output').inner_text()
+    g.goto(U + '/#' + code); g.reload()
+    if not g.locator('#result .got').count(): g.locator('#get button[type=submit], #get button.primary').first.click()
+    expect(g.locator('#result')).to_contain_text('No preview for this type')
+    g.evaluate('window.open = (u, t, f) => { window.opened = [u, f]; return null }')
+    g.get_by_role('button', name='Open PDF doc.pdf').click(); assert g.evaluate('opened[0].startsWith("blob:") && opened[1] === "noopener"')
+    # Recent entries on the page, the legal pages, and the offline shell
+    g.goto(U + '/'); expect(g.locator('#recentLocal li').first).to_be_visible()
+    for path in ('/privacy', '/terms'):
+        g.goto(U + path); expect(g.locator('h1')).to_be_visible(); g.set_viewport_size({'width': 320, 'height': 700}); assert g.evaluate('document.documentElement.scrollWidth <= innerWidth'), path
+        if AXE: check(path)
+    if BROWSER == 'chromium':
+        g.goto(U + '/'); g.evaluate('navigator.serviceWorker.ready'); g.reload(); c.set_offline(True); g.reload(); expect(g.locator('#make')).to_be_visible(); c.set_offline(False)
     assert not errors, errors
     print(f'E2E LIBRARY PASS ({BROWSER})')
     browser.close()

@@ -60,6 +60,7 @@ async function loadLibrary() {
   filter.value = names.includes(chosen) ? chosen : '';
   $('#collectionNames').replaceChildren(...names.map(n => el('option', { value: n })));
   renderLibrary();
+  renderRecent();
 }
 function shownClips() {
   const query = $('#clipSearch').value.trim().toLowerCase(), view = $('#clipView').value, type = $('#typeFilter').value, group = $('#collectionFilter').value;

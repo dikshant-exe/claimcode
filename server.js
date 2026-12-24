@@ -13,7 +13,7 @@ const netKey=ip=>{const v4=ip.replace(/^::ffff:(?=\d+\.)/i,'');if(!net.isIPv6(v4
   const[head,tail]=v4.split('%')[0].split('::'),a=head?head.split(':'):[],b=tail?tail.split(':'):[];
   const all=tail===undefined?a:[...a,...Array(Math.max(0,8-a.length-b.length)).fill('0'),...b];
   return all.slice(0,4).map(g=>parseInt(g,16).toString(16)).join(':')+'::/64'};
-function createApp({db:file=':memory:',now=Date.now,trustProxy=false,quota=500e6,perAddr=50e6,maxShares=1000,maxUploads=4,maxInflight=40e6,maxDownloads=8,addrDownloads=4,uploadMs=30000}={}){
+function createApp({db:file=':memory:',now=Date.now,trustProxy=false,quota=500e6,perAddr=50e6,maxShares=1000,publicUrl='',maxUploads=4,maxInflight=40e6,maxDownloads=8,addrDownloads=4,uploadMs=30000}={}){
   const db=new DatabaseSync(file);
   db.exec('PRAGMA busy_timeout=2000');
   if(/** @type {any} */(db.prepare('PRAGMA auto_vacuum').get()).auto_vacuum!==1)db.exec('PRAGMA auto_vacuum=FULL;VACUUM');
@@ -39,9 +39,15 @@ function createApp({db:file=':memory:',now=Date.now,trustProxy=false,quota=500e6
     req.on('end',()=>{clearTimeout(t);try{ok(JSON.parse(Buffer.concat(c).toString()))}catch{no(400)}});
     req.on('error',()=>fail(400));req.on('close',()=>{if(!req.complete)fail(400)})});
   const busy=(res,msg)=>{res.setHeader('Retry-After','10');res.setHeader('Connection','close');send(res,503,{error:msg})};
-  const files=Object.fromEntries([['index.html','text/html; charset=utf-8'],['app.js','text/javascript'],['theme.js','text/javascript'],['zip.js','text/javascript'],['detect.js','text/javascript'],['library.js','text/javascript'],['commands.js','text/javascript'],['vendor/qrcode.js','text/javascript'],['style.css','text/css'],['favicon.svg','image/svg+xml'],['fonts/bricolage.woff2','font/woff2'],['fonts/instrument.woff2','font/woff2']].map(([f,t])=>['/'+(f==='index.html'?'':f),[f,t]]));
+  const files=Object.fromEntries([['index.html','text/html; charset=utf-8'],['app.js','text/javascript'],['theme.js','text/javascript'],['zip.js','text/javascript'],['detect.js','text/javascript'],['library.js','text/javascript'],['commands.js','text/javascript'],['vendor/qrcode.js','text/javascript'],['style.css','text/css'],['favicon.svg','image/svg+xml'],['sw.js','text/javascript'],['manifest.webmanifest','application/manifest+json'],['icon-192.png','image/png'],['icon-512.png','image/png'],['icon-maskable.png','image/png'],['og.png','image/png'],['privacy.html','text/html; charset=utf-8'],['terms.html','text/html; charset=utf-8'],['fonts/bricolage.woff2','font/woff2'],['fonts/instrument.woff2','font/woff2']].map(([f,t])=>['/'+(f==='index.html'?'':f.replace(/\.html$/,'')),[f,t]]));
+  // Canonical address, social image and sitemap need the public origin, which only the operator knows.
+  const origin=publicUrl&&new URL(publicUrl).origin;
+  const robots='User-agent: *\nDisallow: /api/\n'+(origin?'Sitemap: '+origin+'/sitemap.xml\n':'');
+  const page=(f,t)=>{const body=fs.readFileSync(path.join(__dirname,'public',f));return f==='index.html'&&origin?body.toString().replace('</head>',`<link rel="canonical" href="${origin}/">\n<meta property="og:url" content="${origin}/">\n<meta property="og:image" content="${origin}/og.png">\n<meta name="twitter:card" content="summary_large_image">\n</head>`):body};
   const server=http.createServer(async(req,res)=>{try{
-    if((req.method==='GET'||req.method==='HEAD')&&files[String(req.url).split('?')[0]]){const[f,t]=files[String(req.url).split('?')[0]];if(t==='font/woff2')res.setHeader('Cache-Control','public, max-age=604800');return send(res,200,fs.readFileSync(path.join(__dirname,'public',f)),t)}
+    if((req.method==='GET'||req.method==='HEAD')&&files[String(req.url).split('?')[0]]){const[f,t]=files[String(req.url).split('?')[0]];if(t==='font/woff2')res.setHeader('Cache-Control','public, max-age=604800');return send(res,200,page(f,t),t)}
+    if((req.method==='GET'||req.method==='HEAD')&&req.url==='/robots.txt')return send(res,200,robots,'text/plain; charset=utf-8');
+    if((req.method==='GET'||req.method==='HEAD')&&req.url==='/sitemap.xml'&&origin)return send(res,200,'<?xml version="1.0" encoding="UTF-8"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">'+['/','/privacy','/terms'].map(p=>'<url><loc>'+origin+p+'</loc></url>').join('')+'</urlset>','application/xml')
     // A mistyped address in a browser gets a page with a way back, not raw JSON.
     if((req.method==='GET'||req.method==='HEAD')&&String(req.headers.accept).includes('text/html'))return send(res,404,fs.readFileSync(path.join(__dirname,'public','404.html')),'text/html; charset=utf-8');
     if(req.method!=='POST'||!/^application\/json/.test(req.headers['content-type']||''))return send(res,404,{error:'Not found'});
@@ -125,7 +131,7 @@ function createApp({db:file=':memory:',now=Date.now,trustProxy=false,quota=500e6
 }
 module.exports={createApp,netKey};
 if(require.main===module){
-  const server=createApp({db:process.env.DB_PATH||'clipboard.db',trustProxy:process.env.TRUST_PROXY==='1'});
+  const server=createApp({db:process.env.DB_PATH||'clipboard.db',trustProxy:process.env.TRUST_PROXY==='1',publicUrl:process.env.PUBLIC_URL});
   server.listen(Number(process.env.PORT||3000),process.env.HOST||undefined,()=>console.log('http://localhost:'+(process.env.PORT||3000)));
   // Finish requests in flight on stop or restart, but never hang: 10 seconds at most.
   for(const signal of ['SIGTERM','SIGINT'])process.once(signal,()=>{server.close(()=>process.exit(0));server.closeIdleConnections();setTimeout(()=>process.exit(0),10000).unref()});
