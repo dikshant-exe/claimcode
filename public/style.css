@@ -76,7 +76,21 @@ label,legend{font-weight:600}
 .drop p{color:var(--muted);font-size:.9rem;flex:1 1 200px}
 .file{position:relative}.file input{position:absolute;inset:0;opacity:0;width:100%;cursor:pointer;font-size:0}
 .file:focus-within{outline:3px solid var(--focus);outline-offset:2px}
-.meter{color:var(--muted)}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+.text-item .item-head{flex-wrap:nowrap;gap:4px}.text-item .item-head .btn{padding-inline:8px}.text-item .type{min-width:0;flex:0 1 auto}.item-head>.muted:empty{display:none}
+.meter{color:var(--muted);margin-right:auto}
+.composer-foot{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+select{font:inherit;color:var(--ink);background:var(--surface);border:1px solid var(--edge);border-radius:var(--r);min-height:44px;padding:0 10px;max-width:100%}
+.item-head .moves{display:inline-flex;margin-left:auto}.file-item .moves{display:inline-flex}
+.btn.icon{min-width:44px;padding:0;font-size:1.1rem}
+.editor{display:flex;min-width:0}
+.editor textarea{flex:1;min-width:0}
+.gutter{margin:0;text-align:right;color:var(--muted);user-select:none;overflow:hidden;white-space:pre;flex:0 0 auto;min-width:3.2em;padding:11px 8px;border-radius:var(--r) 0 0 var(--r);font:15px/1.6 ui-monospace,SFMono-Regular,Menlo,monospace;background:var(--sunk)}
+.editor .gutter:not([hidden])+textarea{border-radius:0 var(--r) var(--r) 0;white-space:pre}
+.editor textarea{height:240px}.text-item:not(.code-item) textarea{height:170px}
+.got .editor{max-height:360px;overflow:auto;background:var(--sunk);border-radius:8px}
+.got .gutter,.got .source{max-height:none;overflow:visible;padding:12px 8px;font:14px/1.6 ui-monospace,SFMono-Regular,Menlo,monospace;border-radius:0}
+.got .source{white-space:pre;overflow-wrap:normal;flex:1}
 .options{gap:18px;background:var(--sunk);border-radius:14px;padding:18px}
 fieldset{border:0;margin:0;padding:0;min-width:0}legend{margin-bottom:6px;padding:0}
 .segments{display:grid;grid-template-columns:repeat(4,1fr);gap:4px}

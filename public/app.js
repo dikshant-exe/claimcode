@@ -82,19 +82,90 @@ function meter() {
   const size = files.reduce((n, f) => n + f.file.size, 0);
   $('#meter').textContent = `${itemCount()} of ${MAX_ITEMS} items. ${bytesLabel(size)} of 10 MB in files.`;
 }
-function addText(focus = true) {
+/** Enter keeps the indentation and Tab indents in code. Escape, then Tab, leaves the box. */
+function codeKeys(area, typeOf) {
+  let leave = false;
+  area.addEventListener('keydown', e => {
+    if (e.key === 'Escape') { leave = true; return; }
+    if (typeOf() !== 'code' || e.ctrlKey || e.metaKey || e.altKey) return;
+    if (e.key === 'Tab' && !e.shiftKey && !leave) { e.preventDefault(); area.setRangeText('  ', area.selectionStart, area.selectionEnd, 'end'); area.dispatchEvent(new Event('input')); }
+    else if (e.key === 'Enter') {
+      const line = area.value.slice(0, area.selectionStart).split('\n').pop(), indent = line.match(/^[ \t]*/)[0];
+      if (indent) { e.preventDefault(); area.setRangeText('\n' + indent, area.selectionStart, area.selectionEnd, 'end'); area.dispatchEvent(new Event('input')); }
+    }
+    leave = false;
+  });
+}
+function addText(focus = true, value = '', as = '') {
   if (files.length + textareas().length >= MAX_ITEMS) return say(`A share holds up to ${MAX_ITEMS} items.`);
   const id = 'text' + ++textNumber;
-  const area = el('textarea', { id, placeholder: 'Type or paste text, a link, a number or code', maxLength: MAX_TEXT });
+  const area = el('textarea', { id, value, placeholder: 'Type or paste text, a link, a number or code', maxLength: MAX_TEXT });
   const count = el('span', { className: 'muted' });
-  area.oninput = () => { meter(); count.textContent = area.value.length > MAX_TEXT * .8 ? `${area.value.length.toLocaleString()} of ${MAX_TEXT.toLocaleString()} characters` : ''; };
+  const type = el('select', { className: 'type', ariaLabel: 'Content type' }, el('option', { value: '' }),
+    ...Object.entries(TYPE_NAMES).map(([v, name]) => el('option', { value: v, textContent: name })));
+  type.value = as;
+  const gutter = el('pre', { className: 'gutter', ariaHidden: 'true' });
+  const hint = el('p', { className: 'hint', textContent: 'Tab indents. Press Escape, then Tab, to move on.' });
+  const typeOf = () => type.value || detectType(area.value);
+  const paint = () => {
+    const kind = typeOf(), isCode = kind === 'code';
+    type.options[0].textContent = 'Auto: ' + TYPE_NAMES[detectType(area.value)];
+    area.wrap = isCode ? 'off' : 'soft';
+    area.spellcheck = !isCode;
+    box.classList.toggle('code-item', isCode);
+    gutter.hidden = hint.hidden = !isCode;
+    if (isCode) gutter.textContent = area.value.split('\n').map((_, i) => i + 1).join('\n');
+    count.textContent = area.value.length > MAX_TEXT * .8 ? `${area.value.length.toLocaleString()} of ${MAX_TEXT.toLocaleString()} characters` : '';
+  };
   const box = el('div', { className: 'item text-item' },
-    el('div', { className: 'item-head' }, el('label', { htmlFor: id, textContent: 'Text' }), count,
-      button('Remove', () => { box.remove(); meter(); $('#addText').focus(); }, 'quiet')),
-    area);
+    el('div', { className: 'item-head' }, el('label', { htmlFor: id, className: 'sr', textContent: 'Text' }), type, count,
+      moveButtons(() => box),
+      button('Remove', () => { box.remove(); changed(); $('#addText').focus(); }, 'quiet')),
+    el('div', { className: 'editor' }, gutter, area), hint);
+  area.oninput = () => { paint(); changed(); };
+  area.onchange = warnDuplicate;
+  area.onscroll = () => gutter.scrollTop = area.scrollTop;
+  type.onchange = () => { paint(); changed(); };
+  codeKeys(area, typeOf);
   $('#items').append(box);
-  meter();
+  paint();
+  changed();
   if (focus) area.focus();
+}
+/** Up and down buttons. Items are sent in the order they appear. */
+function moveButtons(box) {
+  const move = (up, control) => {
+    const node = box(), other = up ? node.previousElementSibling : node.nextElementSibling;
+    if (!other) return;
+    up ? other.before(node) : other.after(node);
+    changed();
+    control.focus();
+  };
+  const up = button('↑', () => move(true, up), 'quiet icon'), down = button('↓', () => move(false, down), 'quiet icon');
+  up.ariaLabel = 'Move up';
+  down.ariaLabel = 'Move down';
+  return el('span', { className: 'moves' }, up, down);
+}
+/** The composer's items, in screen order. @returns {any[]} */
+function draftItems() {
+  return [...$('#items').children].map(box => {
+    const area = box.querySelector('textarea');
+    if (area) return { kind: 'text', text: area.value, as: box.querySelector('select').value || detectType(area.value) };
+    const entry = files.find(f => f.box === box);
+    return entry && { kind: 'file', file: entry.file };
+  }).filter(i => i && (i.kind === 'file' || i.text));
+}
+function warnDuplicate() {
+  const seen = new Set();
+  const twice = draftItems().some(i => {
+    const key = i.kind === 'text' ? 't' + i.text : `f${i.file.name}:${i.file.size}:${i.file.lastModified}`;
+    return seen.has(key) || !seen.add(key);
+  });
+  $('#note').textContent = twice ? 'The same item is in this share twice.' : '';
+}
+/** Called after anything in the composer changes. */
+function changed() {
+  meter();
 }
 const extension = name => (name.includes('.') ? String(name.split('.').pop()).slice(0, 4) : 'file').toUpperCase();
 const RASTER = /^image\/(png|jpeg|gif|webp)$/;
@@ -112,14 +183,17 @@ function addFiles(list) {
     const thumb = el('span', { className: 'thumb', textContent: extension(file.name) });
     if (RASTER.test(file.type)) dataUrl(file).then(src => thumb.replaceChildren(el('img', { src, alt: '' })), () => {});
     const entry = { file, box: el('div', { className: 'item file-item' }) };
+
     entry.box.append(thumb, el('span', { className: 'name' }, el('strong', { textContent: file.name }), el('small', { textContent: bytesLabel(file.size) })),
+      moveButtons(() => entry.box),
       el('button', { type: 'button', className: 'btn quiet', textContent: 'Remove', ariaLabel: 'Remove ' + file.name, onclick: () => {
-        files = files.filter(f => f !== entry); entry.box.remove(); meter(); $('#files').focus();
+        files = files.filter(f => f !== entry); entry.box.remove(); changed(); warnDuplicate(); $('#files').focus();
       } }));
     files.push(entry);
     $('#items').append(entry.box);
   }
-  meter();
+  changed();
+  warnDuplicate();
   $('#sendError').textContent = refused.join(' ');
 }
 function resetComposer() {
@@ -128,6 +202,7 @@ function resetComposer() {
   $('#options').reset();
   reveal($('[data-reveal=newpw]'), false);
   $('#sendError').textContent = '';
+  $('#note').textContent = '';
   addText(false);
   expiryHint();
 }
@@ -157,7 +232,28 @@ addEventListener('drop', e => {
 
 const minutes = () => +$('#options').elements.minutes.value;
 const expiryHint = () => $('#expiryHint').textContent = 'Deletes ' + when(Date.now() + minutes() * 60000) + '.';
-$('#options').onchange = expiryHint;
+$('#options').onchange = () => { expiryHint(); $('#maxViews').disabled = $('#once').checked; };
+
+$('#clearAll').onclick = e => {
+  const control = e.target;
+  if (!draftItems().length) return resetComposer();
+  if (control.dataset.sure) { delete control.dataset.sure; control.textContent = 'Clear all'; resetComposer(); return say('Cleared.'); }
+  control.dataset.sure = 'yes';
+  control.textContent = 'Yes, clear everything';
+  setTimeout(() => { delete control.dataset.sure; control.textContent = 'Clear all'; }, 4000);
+};
+$('#preview').onclick = async () => {
+  const draft = draftItems();
+  if (!draft.length) return $('#sendError').textContent = 'Add some text or a file first.';
+  const list = $('#previewList');
+  list.replaceChildren(...await Promise.all(draft.map(async (i, n) => {
+    if (i.kind === 'text') return el('article', { className: 'got' }, el('h3', { textContent: `${n + 1}. ${TYPE_NAMES[i.as]}` }), el('pre', { textContent: i.text, tabIndex: 0 }));
+    const box = el('article', { className: 'got' }, el('h3', { textContent: `${n + 1}. ${i.file.name}` }), el('small', { textContent: bytesLabel(i.file.size) }));
+    if (RASTER.test(i.file.type)) box.append(el('img', { src: await dataUrl(i.file), alt: i.file.name }));
+    return box;
+  })));
+  $('#previewDialog').showModal();
+};
 
 function reveal(toggle, on) {
   $('#' + toggle.dataset.reveal).type = on ? 'text' : 'password';
@@ -197,24 +293,25 @@ async function create() {
   let cancelled = false;
   $('#cancel').onclick = () => { cancelled = true; upload?.abort(); };
   try {
-    const texts = textareas().map(t => t.value).filter(Boolean);
-    const chosen = files.map(f => f.file);
-    if (!texts.length && !chosen.length) throw Error('Add some text or a file first.');
-    if (texts.length + chosen.length > MAX_ITEMS) throw Error(`A share holds up to ${MAX_ITEMS} items.`);
-    /** @type {any[]} */
-    const items = texts.map(text => ({ kind: 'text', text }));
+    const draft = draftItems();
+    const texts = draft.filter(i => i.kind === 'text'), chosen = draft.filter(i => i.kind === 'file').map(i => i.file);
+    if (!draft.length) throw Error('Add some text or a file first.');
+    if (draft.length > MAX_ITEMS) throw Error(`A share holds up to ${MAX_ITEMS} items.`);
     $('#progress').hidden = false;
     $('#bar').value = 0;
-    for (const f of chosen) items.push({ kind: 'file', name: f.name, type: f.type, data: (await dataUrl(f)).split(',')[1] || '' });
+    /** @type {any[]} */
+    const items = [];
+    for (const i of draft) items.push(i.kind === 'text' ? { kind: 'text', text: i.text, as: i.as }
+      : { kind: 'file', name: i.file.name, type: i.file.type, data: (await dataUrl(i.file)).split(',')[1] || '' });
     if (cancelled) throw Error('Upload cancelled. Your items are still here.');
-    const options = { minutes: minutes(), password: $('#newpw').value, once: $('#once').checked };
+    const options = { minutes: minutes(), password: $('#newpw').value, once: $('#once').checked, maxViews: +$('#maxViews').value || undefined };
     const body = JSON.stringify({ items, ...options });
     if (new Blob([body]).size > MAX_BODY) throw Error('This share is too large. Remove some text or files.');
     const d = await send(body, part => $('#bar').value = part);
     const summary = [texts.length && plural(texts.length, 'text'), chosen.length && plural(chosen.length, 'file')].filter(Boolean).join(', ');
     const share = {
       code: d.code, owner: d.owner, expires: d.expires, created: Date.now(), once: options.once, protected: !!options.password,
-      label: $('#label').value.trim(), summary, names: chosen.map(f => f.name)
+      maxViews: options.once ? undefined : options.maxViews, label: $('#label').value.trim(), summary, names: chosen.map(f => f.name)
     };
     remember(share);
     showTicket(share, true);
@@ -254,7 +351,7 @@ function showTicket(share, fresh = false) {
   const heading = el('h2', { textContent: 'Your share is ready', tabIndex: -1 });
   const facts = [
     `Deletes ${when(share.expires)}.`,
-    share.once ? 'Opens once, then it is gone. Don’t test the link yourself.' : 'Can be opened until then.',
+    share.once ? 'Opens once, then it is gone. Don’t test the link yourself.' : share.maxViews ? `Can be opened ${share.maxViews} times.` : 'Can be opened until then.',
     share.protected ? 'Send the password separately.' : 'Anyone with the code can open it.'
   ];
   const actions = el('div', { className: 'actions' },
@@ -404,6 +501,11 @@ function linked(text) {
   });
   return pre;
 }
+/** Code keeps its layout and gets line numbers that are not copied with it. */
+function numbered(text) {
+  return el('div', { className: 'editor code-item' }, el('pre', { className: 'gutter', ariaHidden: 'true', textContent: text.split('\n').map((_, i) => i + 1).join('\n') }),
+    el('pre', { className: 'source', textContent: text, tabIndex: 0 }));
+}
 const TEXTFILE = /\.(txt|md|csv|tsv|json|log|js|ts|py|java|c|cpp|h|css|html|xml|yml|yaml|toml|sh|sql)$/i;
 // Formats browsers commonly play. Anything else is offered as a download only.
 const AUDIO = /^audio\/(mpeg|mp4|ogg|wav|x-wav|webm|aac|flac)$/, VIDEO = /^video\/(mp4|webm|ogg|quicktime)$/;
@@ -416,11 +518,11 @@ function viewImage(src, alt) {
 function card(item, n) {
   if (item.kind === 'text') {
     return el('article', { className: 'got' },
-      el('div', { className: 'item-head' }, el('h3', { textContent: 'Text ' + n }),
+      el('div', { className: 'item-head' }, el('h3', { textContent: `${TYPE_NAMES[item.as || detectType(item.text)]} ${n}` }),
         el('span', { className: 'muted', textContent: plural(item.text.length, 'character') }),
         button('Copy', () => copy(item.text).then(savedOnly)),
         button('Save .txt', () => { saveBlob(new Blob([item.text], { type: 'text/plain' }), `text-${n}.txt`); savedOnly(); })),
-      linked(item.text));
+      (item.as || detectType(item.text)) === 'code' ? numbered(item.text) : linked(item.text));
   }
   const bytes = decode(item.data);
   const download = button('Download', () => { saveBlob(new Blob([bytes], { type: 'application/octet-stream' }), item.name); savedOnly(); }, 'primary');
@@ -448,14 +550,14 @@ function showResult(d) {
     : { name: i.name, bytes: decode(i.data) })), 'claimcode.zip'); unsaved = false; };
   $('#result').replaceChildren(
     el('div', { className: 'result-head' }, heading,
-      el('p', { textContent: d.once ? 'This was a single-open share. It is now deleted from the server, so save what you need before you leave.' : `Available until ${when(d.expires)} (${left(d.expires)}).` }),
+      el('p', { textContent: d.once || d.remaining === 0 ? `This was ${d.once ? 'a single-open share' : 'the last allowed opening'}. It is now deleted from the server, so save what you need before you leave.` : `Available until ${when(d.expires)} (${left(d.expires)}).${d.remaining ? ` It can be opened ${plural(d.remaining, 'more time')}.` : ''}` }),
       el('div', { className: 'actions' },
         texts.length > 1 && button('Copy all text', () => copy(texts.map(t => t.text).join('\n\n'), 'All text copied.')),
         d.items.length > 1 && button('Download all as ZIP', zipAll, 'primary'),
         button('Clear and open another', clearResult))),
     ...d.items.map(i => card(i, i.kind === 'text' ? ++n : 0)));
   $('#get').hidden = true;
-  unsaved = d.once;
+  unsaved = d.once || d.remaining === 0;
   heading.focus();
 }
 $('#get').onsubmit = async e => {

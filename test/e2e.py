@@ -95,6 +95,21 @@ with sync_playwright() as p:
     a.click('#addText'); a.locator('#items textarea').nth(1).fill('second note')
     a.set_input_files('#files', [f('dot.png', PNG, 'image/png'), f('data.csv', CSV, 'text/csv'), f('data.csv', b'other', 'text/csv'), f('नोट.txt', 'नमस्ते'.encode())])
     expect(a.locator('.thumb img')).to_have_count(1); expect(a.locator('#meter')).to_contain_text('6 of 30')
+
+    # Content types, ordering, duplicates, preview, clear
+    second = a.locator('#items .text-item').nth(1)
+    second.locator('textarea').fill('https://example.com/x'); expect(second.locator('select option').first).to_have_text('Auto: Link')
+    second.locator('textarea').fill('second note')
+    second.get_by_role('button', name='Move up').click(); expect(a.locator('#items textarea').first).to_have_value('second note')
+    a.locator('#items .text-item').first.get_by_role('button', name='Move down').click(); expect(a.locator('#items textarea').first).to_have_value(NOTE)
+    a.click('#addText'); extra = a.locator('#items .text-item').last
+    extra.locator('textarea').fill('second note'); extra.locator('textarea').blur(); expect(a.locator('#note')).to_contain_text('twice')
+    extra.locator('select').select_option('code'); extra.locator('textarea').fill('if (x) {'); expect(extra.locator('.gutter')).to_be_visible()
+    extra.locator('textarea').press('End'); extra.locator('textarea').press('Enter'); extra.locator('textarea').press('Tab'); extra.locator('textarea').press_sequentially('y();')
+    expect(extra.locator('textarea')).to_have_value('if (x) {\n  y();'); expect(extra.locator('.gutter')).to_have_text('1\n2')
+    extra.locator('textarea').press('Escape'); extra.locator('textarea').press('Tab'); expect(extra.locator('textarea')).not_to_be_focused()
+    a.click('#preview'); expect(a.locator('#previewList article')).to_have_count(7); axe(a, 'preview'); a.keyboard.press('Escape')
+    extra.get_by_role('button', name='Remove').click()
     a.fill('#label', 'Office handover'); axe(a, 'composer'); fits(a, 'composer')
 
     # Create: ticket, QR, copy, new share
@@ -108,6 +123,14 @@ with sync_playwright() as p:
         a.click('text=Copy code'); expect(a.locator('#msg')).to_have_text('Code copied.'); assert clip(a) == code
     axe(a, 'ticket'); fits(a, 'ticket')
     a.click('text=New share'); expect(a.locator('#items textarea')).to_have_value(''); expect(a.locator('#newpw')).to_have_value(''); expect(a.locator('.file-item')).to_have_count(0)
+
+    # Open limit and code view; Clear all asks first
+    a.locator('#items textarea').fill('const a = 1;\n  export default a;'); a.select_option('#maxViews', '3'); limited = create(a)
+    expect(a.locator('#ticket')).to_contain_text('opened 3 times'); a.click('text=New share')
+    counted = open_page(context()); receive(counted, limited); expect(counted.locator('#result')).to_contain_text('2 more times')
+    expect(counted.locator('.got h3')).to_have_text('Code 1'); expect(counted.locator('.got .source')).to_have_text('const a = 1;\n  export default a;'); axe(counted, 'code result')
+    a.locator('#items textarea').fill('to be cleared'); a.click('#clearAll'); expect(a.locator('#items textarea')).to_have_value('to be cleared')
+    a.click('text=Yes, clear everything'); expect(a.locator('#items textarea')).to_have_value('')
 
     # Retrieve by link: filled in, not opened; password; previews; downloads
     rctx = context(390, 'dark'); r = open_page(rctx, '#' + code)
@@ -146,7 +169,7 @@ with sync_playwright() as p:
     # History: statuses, search, QR without losing a draft, revoke, clear
     a.click('text=New share'); a.locator('#items textarea').fill('to revoke'); gone = create(a); a.click('text=New share')
     a.locator('#items textarea').fill('unsent draft')
-    a.click('#tab-history'); rows = a.locator('#recent li'); expect(rows).to_have_count(3)
+    a.click('#tab-history'); rows = a.locator('#recent li'); expect(rows).to_have_count(4)
     expect(rows.filter(has_text=once)).to_contain_text('Opened or removed')
     expect(rows.filter(has_text=code)).to_contain_text('Active'); axe(a, 'history'); fits(a, 'history')
     for q in ('office', code, code.replace('-', '').lower(), 'dot.png'):
@@ -159,7 +182,7 @@ with sync_playwright() as p:
     row.get_by_role('button', name='Revoke').click(); row.get_by_role('button', name='Yes, revoke').click()
     expect(a.locator('#msg')).to_have_text('Revoked.'); expect(row).to_contain_text('Revoked')
     receive(r, gone); expect(r.locator('#getError')).to_contain_text('No clipboard')
-    a.click('text=Clear ended shares'); expect(rows).to_have_count(1); expect(rows).to_contain_text(code)
+    a.click('text=Clear ended shares'); expect(rows).to_have_count(2); expect(rows.filter(has_text=code)).to_have_count(1)
 
     # A link pasted into an already open tab
     r.evaluate('h => location.hash = h', code); expect(r.locator('#code')).to_have_value(code)

@@ -4,6 +4,7 @@ const A='23456789ABCDEFGHJKMNPQRSTUVWXYZ';
 const LIMIT=14e6, MAXFILES=10e6;
 const sha=s=>crypto.createHash('sha256').update(s).digest('hex');
 const str=v=>typeof v==='string'?v:'';
+const TYPES=['text','number','phone','email','url','code'];
 const norm=c=>str(c).toUpperCase().replace(/[^A-Z0-9]/g,'');
 const code=()=>Array.from({length:10},()=>A[crypto.randomInt(A.length)]).join('');
 const hashPw=(p,s)=>crypto.scryptSync(p,s,32);
@@ -23,11 +24,13 @@ function createApp({db:file=':memory:',now=Date.now,trustProxy=false,quota=500e6
   db.exec('CREATE INDEX IF NOT EXISTS shares_expiry ON shares(expires);CREATE INDEX IF NOT EXISTS shares_usage ON shares(src,LENGTH(CAST(items AS BLOB)))');
   db.exec('PRAGMA secure_delete=ON');
   // Rate limit counters live in the database so a restart does not reset them. Keys are hashed: no addresses are stored.
+  // Optional open limits sit in their own table so an older version can still read the shares table.
+  db.exec('CREATE TABLE IF NOT EXISTS views(id TEXT PRIMARY KEY,remaining INTEGER)');
   db.exec('CREATE TABLE IF NOT EXISTS limits(k TEXT PRIMARY KEY,n INTEGER,until INTEGER)');
   const used_=k=>/** @type {any} */(db.prepare('SELECT n FROM limits WHERE k=? AND until>=?').get(sha(k),now()))?.n||0;
   const bump=(k,win)=>/** @type {any} */(db.prepare('INSERT INTO limits VALUES(?1,1,?3) ON CONFLICT(k) DO UPDATE SET n=CASE WHEN until<?2 THEN 1 ELSE n+1 END,until=CASE WHEN until<?2 THEN ?3 ELSE until END RETURNING n').get(sha(k),now(),now()+win)).n;
   let inflight=0,downloads=0;const uploading=new Map(),fetching=new Map();
-  const sweep=()=>{try{db.prepare('DELETE FROM shares WHERE expires<=?').run(now())}catch(e){console.error('cleanup failed:',e.message)}try{db.prepare('DELETE FROM limits WHERE until<?').run(now())}catch(e){console.error('cleanup failed:',e.message)}};
+  const sweep=()=>{try{if(db.prepare('DELETE FROM shares WHERE expires<=?').run(now()).changes)db.exec('DELETE FROM views WHERE id NOT IN (SELECT id FROM shares)')}catch(e){console.error('cleanup failed:',e.message)}try{db.prepare('DELETE FROM limits WHERE until<?').run(now())}catch(e){console.error('cleanup failed:',e.message)}};
   const timer=setInterval(sweep,60000);timer.unref();
   const send=(res,status,body,type='application/json')=>{res.writeHead(status,{'Content-Type':type,'Cache-Control':res.getHeader('Cache-Control')||'no-store','X-Content-Type-Options':'nosniff','Referrer-Policy':'no-referrer','X-Frame-Options':'DENY','X-Robots-Tag':type.startsWith('text/html')&&status===200?'all':'noindex','Content-Security-Policy':"default-src 'self'; img-src 'self' data:; media-src data:; frame-ancestors 'none'; base-uri 'none'; form-action 'self'",'Cross-Origin-Opener-Policy':'same-origin','Cross-Origin-Resource-Policy':'same-origin','Permissions-Policy':'camera=(), microphone=(), geolocation=()'});res.end(type==='application/json'?JSON.stringify(body):body)};
   const read=(req,limit)=>new Promise((ok,no)=>{const c=[];let n=0;const t=setTimeout(()=>fail(408),uploadMs);
@@ -36,7 +39,7 @@ function createApp({db:file=':memory:',now=Date.now,trustProxy=false,quota=500e6
     req.on('end',()=>{clearTimeout(t);try{ok(JSON.parse(Buffer.concat(c).toString()))}catch{no(400)}});
     req.on('error',()=>fail(400));req.on('close',()=>{if(!req.complete)fail(400)})});
   const busy=(res,msg)=>{res.setHeader('Retry-After','10');res.setHeader('Connection','close');send(res,503,{error:msg})};
-  const files=Object.fromEntries([['index.html','text/html; charset=utf-8'],['app.js','text/javascript'],['theme.js','text/javascript'],['zip.js','text/javascript'],['vendor/qrcode.js','text/javascript'],['style.css','text/css'],['favicon.svg','image/svg+xml'],['fonts/bricolage.woff2','font/woff2'],['fonts/instrument.woff2','font/woff2']].map(([f,t])=>['/'+(f==='index.html'?'':f),[f,t]]));
+  const files=Object.fromEntries([['index.html','text/html; charset=utf-8'],['app.js','text/javascript'],['theme.js','text/javascript'],['zip.js','text/javascript'],['detect.js','text/javascript'],['vendor/qrcode.js','text/javascript'],['style.css','text/css'],['favicon.svg','image/svg+xml'],['fonts/bricolage.woff2','font/woff2'],['fonts/instrument.woff2','font/woff2']].map(([f,t])=>['/'+(f==='index.html'?'':f),[f,t]]));
   const server=http.createServer(async(req,res)=>{try{
     if((req.method==='GET'||req.method==='HEAD')&&files[String(req.url).split('?')[0]]){const[f,t]=files[String(req.url).split('?')[0]];if(t==='font/woff2')res.setHeader('Cache-Control','public, max-age=604800');return send(res,200,fs.readFileSync(path.join(__dirname,'public',f)),t)}
     // A mistyped address in a browser gets a page with a way back, not raw JSON.
@@ -59,13 +62,15 @@ function createApp({db:file=':memory:',now=Date.now,trustProxy=false,quota=500e6
       const items=b.items;let size=0;
       if(!Array.isArray(items)||!items.length||items.length>30)return send(res,400,{error:'Add 1 to 30 items.'});
       if(items.some(i=>i?.kind==='text'&&str(i.text).length>200000))return send(res,413,{error:'Each text item is limited to 200,000 characters.'});
-      const clean=items.map(i=>{if(i?.kind==='text'&&typeof i.text==='string'&&i.text)return{kind:'text',text:i.text};
+      const clean=items.map(i=>{if(i?.kind==='text'&&typeof i.text==='string'&&i.text)return{kind:'text',text:i.text,...(TYPES.includes(i.as)?{as:i.as}:{})};
         if(i?.kind==='file'&&typeof i.data==='string'&&/^[A-Za-z0-9+/]*={0,2}$/.test(i.data)){size+=Buffer.byteLength(i.data,'base64');return{kind:'file',name:(str(i.name)||'file').replace(/[\/\\\x00-\x1f\x7f\u200e\u200f\u202a-\u202e\u2066-\u2069]/g,'_').replace(/^[._]*_|^\.+/,'_').slice(0,120),type:str(i.type).slice(0,80),data:i.data}}
         throw 400});
       if(size>MAXFILES)return send(res,413,{error:'Files are limited to 10 MB in total.'});
       const json=JSON.stringify(clean);
       const mins=[10,60,1440,10080].includes(b.minutes)?b.minutes:1440;
       const pw=typeof b.password==='string'&&b.password?b.password.slice(0,100):null,salt=pw?crypto.randomBytes(16):null;
+      const views=b.maxViews===undefined||b.maxViews===null?0:b.maxViews;
+      if(views!==0&&!(Number.isInteger(views)&&views>=1&&views<=100))return send(res,400,{error:'The open limit must be from 1 to 100.'});
       const k=code(),owner=crypto.randomBytes(24).toString('hex'),expires=now()+mins*60000;
       const hash=pw?hashPw(pw,salt):null,src=sha(ip),bytes=Buffer.byteLength(json);
       const used='COALESCE(SUM(LENGTH(CAST(items AS BLOB))),0) n, COUNT(*) c';
@@ -74,7 +79,8 @@ function createApp({db:file=':memory:',now=Date.now,trustProxy=false,quota=500e6
         const all=/** @type {any} */(db.prepare('SELECT '+used+' FROM shares').get()),own=/** @type {any} */(db.prepare('SELECT '+used+' FROM shares WHERE src=?').get(src));
         if(all.c>=maxShares||all.n+bytes>quota)full=[507,'The server is full. Try again later.'];
         else if(own.n+bytes>perAddr)full=[429,'You have too much stored. Revoke a share or wait for one to expire.'];
-        else db.prepare('INSERT INTO shares VALUES(?,?,?,?,?,?,?,?)').run(sha(k),json,expires,salt,hash,b.once?1:0,sha(owner),src);
+        else{db.prepare('INSERT INTO shares VALUES(?,?,?,?,?,?,?,?)').run(sha(k),json,expires,salt,hash,b.once?1:0,sha(owner),src);
+          if(views&&!b.once)db.prepare('INSERT INTO views VALUES(?,?)').run(sha(k),views)}
         db.exec('COMMIT');
       }catch(e){try{db.exec('ROLLBACK')}catch{/* SQLite already rolled back; keep the first error */}throw e}
       if(full)return send(res,full[0],{error:full[1]});
@@ -90,7 +96,14 @@ function createApp({db:file=':memory:',now=Date.now,trustProxy=false,quota=500e6
       if(downloads>=maxDownloads||mine>=addrDownloads)return busy(res,'The server is busy. Try again shortly.');
       downloads++;fetching.set(ip,mine+1);res.once('close',()=>{downloads--;const left=fetching.get(ip)-1;if(left)fetching.set(ip,left);else fetching.delete(ip)});res.setTimeout(60000,()=>res.destroy());
       if(r.once&&!db.prepare('DELETE FROM shares WHERE id=?').run(id).changes)return send(res,404,{error:'Already retrieved.'});
-      return send(res,200,{items:JSON.parse(r.items),expires:r.expires,once:!!r.once});
+      // Counted and removed in one transaction, so simultaneous requests cannot exceed the limit.
+      let remaining=null;db.exec('BEGIN IMMEDIATE');
+      try{
+        const v=/** @type {any} */(db.prepare('UPDATE views SET remaining=remaining-1 WHERE id=? RETURNING remaining').get(id));
+        if(v){remaining=v.remaining;if(remaining<=0){db.prepare('DELETE FROM shares WHERE id=?').run(id);db.prepare('DELETE FROM views WHERE id=?').run(id)}}
+        db.exec('COMMIT');
+      }catch(e){try{db.exec('ROLLBACK')}catch{/* already rolled back */}throw e}
+      return send(res,200,{items:JSON.parse(r.items),expires:r.expires,once:!!r.once,...(remaining===null?{}:{remaining})});
     }
     if(req.url==='/api/status'){
       // Lets a sender see whether their own shares still exist. Needs the owner token; returns no content.
@@ -101,6 +114,7 @@ function createApp({db:file=':memory:',now=Date.now,trustProxy=false,quota=500e6
     }
     if(req.url==='/api/revoke'){
       const n=db.prepare('DELETE FROM shares WHERE id=? AND owner=?').run(sha(norm(b.code)),sha(str(b.owner))).changes;
+      if(n)db.prepare('DELETE FROM views WHERE id=?').run(sha(norm(b.code)));
       return send(res,n?200:404,n?{ok:true}:{error:'Share not found.'});
     }
     send(res,404,{error:'Not found'});

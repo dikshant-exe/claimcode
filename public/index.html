@@ -43,7 +43,12 @@
           <button type="button" id="addText" class="btn">Add text</button>
           <p>Or drop files anywhere on this page, or paste a screenshot.</p>
         </div>
-        <p class="meter" id="meter"></p>
+        <div class="composer-foot">
+          <p class="meter" id="meter"></p>
+          <button type="button" id="preview" class="btn quiet">Preview</button>
+          <button type="button" id="clearAll" class="btn quiet">Clear all</button>
+        </div>
+        <p class="hint" id="note" role="status"></p>
       </div>
       <form id="options" class="options" aria-label="Share settings">
         <fieldset>
@@ -64,6 +69,10 @@
           </div>
         </div>
         <label class="switch"><input id="once" type="checkbox" role="switch"><span><strong>Open once only</strong><small>Deleted as soon as someone opens it.</small></span></label>
+        <div class="field">
+          <label for="maxViews">Open limit</label>
+          <select id="maxViews"><option value="">No limit</option><option value="3">3 times</option><option value="10">10 times</option><option value="50">50 times</option></select>
+        </div>
         <div class="field">
           <label for="label">Name <span class="muted">(only saved in this browser)</span></label>
           <input id="label" maxlength="60" autocomplete="off">
@@ -162,10 +171,12 @@
 
 <div id="overlay" class="overlay" hidden><p>Drop to add files</p></div>
 <p id="msg" class="toast" role="status"></p>
+<dialog id="previewDialog" aria-labelledby="previewTitle"><form method="dialog"><button class="btn">Close</button></form><h2 id="previewTitle">What the other person gets</h2><div id="previewList" class="result"></div></dialog>
 <dialog id="viewer" aria-label="Image preview"><form method="dialog"><button class="btn">Close</button></form><img alt=""></dialog>
 <noscript><p class="wrap">Claimcode needs JavaScript.</p></noscript>
 <script src="/vendor/qrcode.js"></script>
 <script src="/zip.js"></script>
+<script src="/detect.js"></script>
 <script src="/app.js"></script>
 </body>
 </html>
