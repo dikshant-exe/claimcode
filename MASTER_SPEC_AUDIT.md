@@ -9,7 +9,7 @@ Status: **Done** = implemented and covered by an automated test or a stated chec
 | 1 | Code-based sharing, no pairing or account, sender may leave | Done locally | e2e scenarios close the sender before opening. Never run across real networks or countries |
 | 2 | Priority order | Done | P0/P1 built before library and files |
 | 3 | Research and skills | Partial | Reference site read; Taste skill followed for design. No testing skill exists in the environment used, so standard practice was applied. Competitor research was shallow |
-| 4 | Brand and design | Partial | Green and off-white design from the owner's references (docs/DESIGN.md), light and dark. UI work is paused at the owner's request. App icons and social image still use the earlier art. Name conflict: web search only, no trademark or domain check |
+| 4 | Brand and design | Partial | Green-stage landing page from the owner's references (docs/DESIGN.md), light and dark, new app icons and social image. Awaiting the owner's review. Name conflict: web search only, no trademark or domain check |
 | 5 | Homepage | Done | Composer and retrieval first; how it works, types, privacy, FAQ, recent local clips, shortcuts |
 | 6 | Content types and composer | Partial | Types detected and overridable, code editor, reorder, preview, clear, paste, drop. No formatted (rich) text |
 | 6 | Local history | Done | IndexedDB library: search, filters, pin, favorite, delete, restore, date groups, clear, saved, collections, export. e2e "library" block |
