@@ -17,7 +17,7 @@ Node 22.13 or later (use 22.24.0 or a later security release in production). Not
 Settings are listed in `.env.example`.
 
 ## Read this before using it
-Content is **not** encrypted at rest or end to end, and files are not scanned. There is no HTTPS of its own, and only one instance can run. It has not been deployed or checked on a real host.
+Content is encrypted at rest only when `DATA_KEY` is set, it is **never** end-to-end encrypted, and files are not scanned. There is no HTTPS of its own, and only one instance can run. It has not been deployed or checked on a real host.
 
 ## Documentation
 [Design](docs/DESIGN.md) · [Architecture](docs/ARCHITECTURE.md) · [API](docs/API.md) · [Security](docs/SECURITY.md) · [Testing](docs/TESTING.md) · [Deployment](deploy/README.md) · [Troubleshooting](docs/TROUBLESHOOTING.md) · [Contributing](CONTRIBUTING.md) · [Status against the specification](MASTER_SPEC_AUDIT.md)

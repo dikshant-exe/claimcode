@@ -1,0 +1,35 @@
+const test=require('node:test'),assert=require('node:assert'),fs=require('node:fs'),os=require('node:os'),path=require('node:path'),zlib=require('node:zlib'),http=require('node:http'),{execFileSync}=require('node:child_process'),{DatabaseSync}=require('node:sqlite'),crypto=require('node:crypto');
+const {createApp}=require('../server');
+const KEY='11'.repeat(32),SECRET='meet me at gate B';
+const tmp=()=>path.join(fs.mkdtempSync(path.join(os.tmpdir(),'cc-')),'c.db');
+async function start(t,o){const s=createApp(o);await new Promise(r=>s.listen(0,r));const stop=()=>new Promise(r=>{s.closeAllConnections();s.close(r)});t.after(()=>{if(s.listening)return stop()});
+  const port=s.address().port;return{port,stop,api:async(p,b)=>{const r=await fetch(`http://127.0.0.1:${port}/api/${p}`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(b)});return{status:r.status,...await r.json()}}}}
+const get=(port,p,headers={})=>new Promise((ok,no)=>http.get({port,path:p,headers},r=>{const c=[];r.on('data',d=>c.push(d));r.on('end',()=>ok({status:r.statusCode,headers:r.headers,body:Buffer.concat(c)}))}).on('error',no));
+const share={items:[{kind:'text',text:SECRET}]};
+const rows=file=>{const db=new DatabaseSync(file);const all=db.prepare('SELECT id,items FROM shares').all();db.close();return all};
+
+test('with a data key the database holds neither the content nor a plain hash of the code',async t=>{const file=tmp(),{api}=await start(t,{db:file,dataKey:KEY});
+  const c=await api('shares',share),[row]=rows(file);
+  assert.ok(!Buffer.from(row.items).includes(SECRET));assert.notEqual(row.id,crypto.createHash('sha256').update(c.code).digest('hex'));
+  assert.equal((await api('retrieve',{code:c.code})).items[0].text,SECRET);
+  assert.deepEqual((await api('status',{shares:[c]})).active,[true]);
+  assert.equal((await api('revoke',c)).status,200);assert.equal(rows(file).length,0)});
+test('shares made before the key still open and revoke; without the key sealed ones are not found',async t=>{const file=tmp();
+  const plain=await start(t,{db:file}),old=await plain.api('shares',share);await plain.stop();
+  const keyed=await start(t,{db:file,dataKey:KEY});assert.equal((await keyed.api('retrieve',{code:old.code})).items[0].text,SECRET);
+  const fresh=await keyed.api('shares',share);assert.equal((await keyed.api('revoke',old)).status,200);await keyed.stop();
+  const without=await start(t,{db:file});assert.equal((await without.api('retrieve',{code:fresh.code})).status,404)});
+test('a damaged sealed row does not use up a one-time share',async t=>{const file=tmp(),{api}=await start(t,{db:file,dataKey:KEY});
+  const c=await api('shares',{...share,once:true}),db=new DatabaseSync(file);db.prepare('UPDATE shares SET items=?').run(Buffer.alloc(60));
+  const r=await api('retrieve',{code:c.code});assert.equal(r.status,500);assert.equal(r.error,'Server error.');
+  assert.equal(db.prepare('SELECT COUNT(*) n FROM shares').get().n,1);db.close()});
+test('a wrong sized key stops the server from starting',()=>assert.throws(()=>createApp({dataKey:'abc'}),/32 bytes/));
+test('the operator can remove a reported share',async t=>{const file=tmp(),{api}=await start(t,{db:file,dataKey:KEY});const c=await api('shares',share);
+  const run=(...a)=>execFileSync(process.execPath,[path.join(__dirname,'..','scripts','admin.js'),...a],{env:{...process.env,DB_PATH:file,DATA_KEY:KEY}}).toString();
+  assert.match(run('stats'),/^1 live shares/);assert.match(run('remove','https://example.com/#'+c.code),/Removed/);assert.equal((await api('retrieve',{code:c.code})).status,404)});
+test('pages are compressed and revalidated; HSTS only on an https address; health check answers',async t=>{const a=await start(t),b=await start(t,{publicUrl:'https://clip.example'});
+  const zipped=await get(a.port,'/app.js',{'accept-encoding':'gzip'}),plain=await get(a.port,'/app.js');
+  assert.equal(zipped.headers['content-encoding'],'gzip');assert.deepEqual(zlib.gunzipSync(zipped.body),plain.body);assert.equal(plain.headers['content-encoding'],undefined);
+  const again=await get(a.port,'/app.js',{'if-none-match':plain.headers.etag});assert.equal(again.status,304);assert.equal(again.body.length,0);
+  assert.equal(plain.headers['strict-transport-security'],undefined);assert.ok((await get(b.port,'/')).headers['strict-transport-security']);
+  const health=await get(a.port,'/healthz');assert.equal(health.status,200);assert.equal(health.body.toString(),'{"ok":true}')});

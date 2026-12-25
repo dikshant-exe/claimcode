@@ -21,3 +21,9 @@ These steps have **not** yet been run on a real host.
 - Update: replace the files and `systemctl restart claimcode`. Requests in flight get 10 seconds to finish.
 - Roll back: put the previous files back. The database stays readable by earlier versions since `aafae36`, but versions without open limits treat limited shares as unlimited until they expire.
 - Set `PUBLIC_URL=https://your-domain` in the service file for the canonical link, social image and sitemap.
+
+## Before real users
+- Create the data key: `printf 'DATA_KEY=%s\n' "$(openssl rand -hex 32)" | sudo tee /etc/claimcode.env >/dev/null && sudo chmod 600 /etc/claimcode.env`. Back it up separately from the database.
+- Set `PUBLIC_URL=https://your.domain` so canonical links, the sitemap and HSTS are on.
+- Point the uptime check at `/healthz`.
+- Remove a reported share with `scripts/admin.js` (see `docs/SECURITY.md`).

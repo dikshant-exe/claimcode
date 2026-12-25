@@ -12,7 +12,8 @@ test('every asset the page uses is served with its type',async t=>{const api=awa
   assert.ok(used.length>=7);
   for(const u of used){const r=await fetch(api.base+u);assert.equal(r.status,200,u);assert.ok(r.headers.get('content-type'),u);assert.ok(r.headers.get('content-security-policy'),u)}
   assert.match((await fetch(api.base+'/fonts/instrument.woff2')).headers.get('cache-control'),/max-age/);
-  assert.equal((await fetch(api.base+'/')).headers.get('cache-control'),'no-store')});
+  assert.equal((await fetch(api.base+'/')).headers.get('cache-control'),'no-cache');
+  assert.equal((await fetch(api.base+'/api/status',{method:'POST',headers:{'Content-Type':'application/json'},body:'{"shares":[]}'})).headers.get('cache-control'),'no-store')});
 test('nothing outside the asset list can be read',async t=>{const api=await start(t);
   for(const u of ['/server.js','/../server.js','/%2e%2e/server.js','/fonts/../../server.js','/__proto__','/constructor','/toString'])assert.equal((await fetch(api.base+u)).status,404,u)});
 test('status needs the owner token and returns no content',async t=>{let time=0;const api=await start(t,{now:()=>time});const c=await api('shares',{items,minutes:10});

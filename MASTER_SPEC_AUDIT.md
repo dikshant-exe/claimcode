@@ -20,7 +20,7 @@ Status: **Done** = implemented and covered by an automated test or a stated chec
 | 11 | Daily-use interface | Partial | Send, Receive, Library, My shares. No context menus; tooltips only on icon buttons |
 | 12 | No AI | Done | No AI code, keys or dependencies |
 | 13 | Architecture | Partial | Node + SQLite, plain JS with checkJs. Not React/TypeScript/PostgreSQL/S3. Reasons and limits in docs/ARCHITECTURE.md; **owner to accept or ask for migration** |
-| 14 | Security | Partial | See docs/SECURITY.md. No encryption at rest, no malware scanning, HTTPS depends on the proxy |
+| 14 | Security | Partial | See docs/SECURITY.md. Optional encryption at rest (`DATA_KEY`), HSTS on an https address, operator removal tool. No malware scanning, HTTPS depends on the proxy |
 | 15 | Themes | Done | System preference, saved choice, axe contrast in both |
 | 16 | Responsive | Done in emulation | Bottom navigation, docked create button and sheet dialogs on phones; screenshots at 320, 390, 820 and 1280. No real phone |
 | 17 | Accessibility | Partial | axe and keyboard tests pass. No screen reader session, so WCAG 2.2 AA is not claimed |
