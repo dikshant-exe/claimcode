@@ -1,21 +1,21 @@
 // Command menu (Ctrl or Command + K) and optional single-key shortcuts.
 const COMMANDS = [
-  { name: 'Add text to the share', key: 'n', run: () => { show('send'); if (!$('#ticket').hidden) closeTicket(); const last = textareas().pop(); last && !last.value ? last.focus() : addText(); } },
-  { name: 'Open a code', key: 'r', run: () => { show('receive'); if ($('#get').hidden) clearResult(); else $('#code').focus(); } },
-  { name: 'Search the library', key: '/', run: () => { show('library'); $('#clipSearch').focus(); } },
-  { name: 'New note in the library', run: () => { show('library'); editClip(null); } },
-  { name: 'My shares', run: () => show('history', true) },
-  { name: 'Create share', keys: 'Ctrl or ⌘ + Enter', run: () => { show('send'); create(); } },
-  { name: 'Preview the share', run: () => { show('send'); $('#preview').click(); } },
-  { name: 'Switch theme', run: () => $('#theme').click() },
-  { name: 'Keyboard shortcuts', key: '?', run: () => openHelp() }
+  { group: 'Share', name: 'Add text to the share', key: 'n', run: () => { show('send'); if (!$('#ticket').hidden) closeTicket(); const last = textareas().pop(); last && !last.value ? last.focus() : addText(); } },
+  { group: 'Share', name: 'Open a code', key: 'r', run: () => { show('receive'); if ($('#get').hidden) clearResult(); else $('#code').focus(); } },
+  { group: 'Share', name: 'Create share', keys: 'Ctrl or ⌘ + Enter', run: () => { show('send'); create(); } },
+  { group: 'Share', name: 'Preview the share', run: () => { show('send'); $('#preview').click(); } },
+  { group: 'Library', name: 'Search the library', key: '/', run: () => { show('library'); $('#clipSearch').focus(); } },
+  { group: 'Library', name: 'New note in the library', run: () => { show('library'); editClip(null); } },
+  { group: 'Go to', name: 'My shares', run: () => show('history', true) },
+  { group: 'Settings', name: 'Switch theme', run: () => $('#theme').click() },
+  { group: 'Settings', name: 'Keyboard shortcuts', key: '?', run: () => openHelp() }
 ];
 let picked = 0;
 const matches = () => COMMANDS.filter(c => c.name.toLowerCase().includes($('#commandSearch').value.trim().toLowerCase()));
 function paintCommands() {
   const list = matches();
   picked = Math.max(0, Math.min(picked, list.length - 1));
-  $('#commandList').replaceChildren(...list.map((c, i) => el('li', { id: 'command' + i, role: 'option', ariaSelected: String(i === picked), onclick: () => runCommand(c) },
+  $('#commandList').replaceChildren(...list.map((c, i) => el('li', { id: 'command' + i, role: 'option', ariaSelected: String(i === picked), onclick: () => runCommand(c), className: c.group !== list[i - 1]?.group ? 'first' : '', title: c.group },
     el('span', { textContent: c.name }), (c.key || c.keys) && el('kbd', { textContent: c.keys || c.key }))));
   if (!list.length) $('#commandList').append(el('li', { textContent: 'No matching command.' }));
   $('#commandSearch').setAttribute('aria-activedescendant', list.length ? 'command' + picked : '');

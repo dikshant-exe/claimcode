@@ -9,48 +9,49 @@
 <link rel="stylesheet" href="/style.css">
 <link rel="manifest" href="/manifest.webmanifest">
 <link rel="apple-touch-icon" href="/icon-192.png">
-<meta name="theme-color" content="#14211d">
+<meta name="theme-color" content="#0b5d3b">
 <meta property="og:type" content="website">
 <meta property="og:title" content="Claimcode: share text and files with one code">
 <meta property="og:description" content="Send text, links and files to another device with a short code or QR. No account.">
 <script src="/theme.js"></script>
 <script type="application/ld+json">{"@context":"https://schema.org","@type":"WebApplication","name":"Claimcode","applicationCategory":"UtilitiesApplication","operatingSystem":"Any","description":"Move text, links, code and files between devices with a short code or QR."}</script>
 </head>
-<body>
-<a class="skip" href="#workspace">Skip to the workspace</a>
-<header class="top wrap">
-  <a class="brand" href="/"><img src="/favicon.svg" alt="" width="28" height="28">Claimcode</a>
-  <nav aria-label="Page">
-    <a href="#how">How it works</a>
-    <a href="#privacy">Privacy</a>
-    <a href="#faq">Questions</a>
-  </nav>
-  <button type="button" id="commandButton" class="btn" aria-keyshortcuts="Control+K Meta+K">Commands</button>
+<body data-view="send">
+<a class="skip" href="#workspace">Skip to the sharing box</a>
+<header class="top">
+  <a class="brand" href="/"><img src="/favicon.svg" alt="" width="30" height="30">Claimcode</a>
+  <nav aria-label="Site"><a href="/#how">How it works</a><a href="/about">About</a><a href="/#faq">FAQ</a><a href="/privacy">Privacy</a></nav>
+  <button type="button" id="commandButton" class="btn" aria-label="Commands" aria-keyshortcuts="Control+K Meta+K"><kbd>Ctrl K</kbd></button>
   <button type="button" id="theme" class="btn">Dark theme</button>
 </header>
 
 <main>
 <section class="hero wrap">
-  <h1>Send it with a code.</h1>
-  <p>Move text, links and files to another device. No account, and every share expires.</p>
+  <h1>Share anything. <span>Get a code.</span></h1>
+  <p>Send text, links, code and files to another device with one short code. No account.</p>
 </section>
 
-<section id="workspace" class="workspace wrap" aria-label="Workspace">
+<section id="workspace" class="workspace wrap" aria-label="Sharing">
   <div class="tabs" role="tablist" aria-label="Workspace">
-    <button type="button" role="tab" id="tab-send" aria-controls="send" aria-selected="true">Send</button>
-    <button type="button" role="tab" id="tab-receive" aria-controls="receive" aria-selected="false" tabindex="-1">Receive</button>
-    <button type="button" role="tab" id="tab-library" aria-controls="library" aria-selected="false" tabindex="-1">Library</button>
-    <button type="button" role="tab" id="tab-history" aria-controls="history" aria-selected="false" tabindex="-1">My shares <span id="historyCount" class="count" hidden></span></button>
+    <button type="button" role="tab" id="tab-send" aria-controls="send" aria-selected="true"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 19V5M6 11l6-6 6 6"/></svg><span>Send</span></button>
+    <button type="button" role="tab" id="tab-receive" aria-controls="receive" aria-selected="false" tabindex="-1"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M6 13l6 6 6-6"/></svg><span>Receive</span></button>
+    <button type="button" role="tab" id="tab-library" aria-controls="library" aria-selected="false" tabindex="-1"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 4h12v16l-6-4-6 4z"/></svg><span>Library</span></button>
+    <button type="button" role="tab" id="tab-history" aria-controls="history" aria-selected="false" tabindex="-1"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16v3a2 2 0 0 0 0 4v3H4v-3a2 2 0 0 0 0-4zM14 8v8"/></svg><span>My shares</span> <span id="historyCount" class="count" hidden></span></button>
   </div>
-
   <div id="send" class="panel" role="tabpanel" aria-labelledby="tab-send">
     <div id="composer" class="composer">
       <div class="content">
+        <div class="kinds" role="group" aria-label="Add to this share">
+          <button type="button" id="addText" class="btn"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 6h14M12 6v13"/></svg>Text</button>
+          <button type="button" id="addLink" class="btn"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 14l4-4M9 7l2-2a4 4 0 0 1 6 6l-2 2M15 17l-2 2a4 4 0 0 1-6-6l2-2"/></svg>Link</button>
+          <button type="button" id="addCode" class="btn"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 7l-5 5 5 5M16 7l5 5-5 5"/></svg>Code</button>
+          <button type="button" id="pickFiles" class="btn"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3h8l4 4v14H6zM14 3v4h4"/></svg>Files</button>
+        </div>
         <div id="items" class="items booting"></div>
         <div class="drop" id="drop">
-          <label class="btn file">Add files<input id="files" type="file" multiple></label>
-          <button type="button" id="addText" class="btn">Add text</button>
-          <p>Or drop files anywhere on this page, or paste a screenshot.</p>
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15V4M7 9l5-5 5 5M4 15v5h16v-5"/></svg>
+          <p><strong>Drop files here</strong> or paste a screenshot</p>
+          <label class="btn file">Browse files<input id="files" type="file" multiple></label>
         </div>
         <div class="composer-foot">
           <p class="meter" id="meter"></p>
@@ -59,7 +60,6 @@
           <button type="button" id="clearAll" class="btn quiet">Clear all</button>
         </div>
         <p class="hint" id="note" role="status"></p>
-        <p class="hint">Text is kept as a draft in this browser until you share or clear it. Files are not kept.</p>
       </div>
       <form id="options" class="options" aria-label="Share settings">
         <fieldset>
@@ -88,24 +88,27 @@
           <label for="label">Name <span class="muted">(only saved in this browser)</span></label>
           <input id="label" maxlength="60" autocomplete="off">
         </div>
-        <button id="make" class="btn primary big">Create share</button>
+      </form>
+        <div class="go">
+        <button id="make" form="options" class="btn primary big">Create share</button>
         <div id="progress" class="progress" hidden>
           <progress id="bar" max="1" value="0" aria-label="Upload progress"></progress>
           <button type="button" id="cancel" class="btn">Cancel</button>
         </div>
         <p class="error" id="sendError" role="alert"></p>
-      </form>
+        </div>
+        <p class="hint draft">Text is kept as a draft in this browser until you share or clear it. Files are not kept. Shares are not end-to-end encrypted.</p>
     </div>
     <div id="ticket" class="ticket-view" hidden></div>
   </div>
 
   <div id="receive" class="panel" role="tabpanel" aria-labelledby="tab-receive" hidden>
     <form id="get" class="get" novalidate>
-      <label for="code">Sharing code or link</label>
-      <div class="get-row">
+      <label for="code">Enter a code or paste a link</label>
+      <div class="codebox" id="codebox">
         <input id="code" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="XXXXX-XXXXX">
-        <button id="open" class="btn primary">Open share</button>
       </div>
+      <button id="open" class="btn primary big">Open share</button>
       <div id="pwbox" class="field" hidden>
         <label for="pw">Password</label>
         <div class="joined">
@@ -114,27 +117,30 @@
         </div>
       </div>
       <p class="error" id="getError" role="alert"></p>
-      <p class="hint" id="getHint">Type the 10-character code, or paste the whole link. A link fills the code in and waits for you to open it.</p>
+      <p class="hint" id="getHint">A code has 10 letters and numbers. A link fills it in and waits for you to open it.</p>
     </form>
     <div id="result" class="result" tabindex="-1"></div>
   </div>
 
   <div id="library" class="panel" role="tabpanel" aria-labelledby="tab-library" hidden>
     <div class="history-tools library-tools">
+      <fieldset id="clipView" class="views"><legend class="sr">Show</legend><label><input type="radio" name="view" value="" checked><span>Everything</span></label><label><input type="radio" name="view" value="saved"><span>Saved</span></label><label><input type="radio" name="view" value="pinned"><span>Pinned</span></label><label><input type="radio" name="view" value="favorite"><span>Favorites</span></label><label><input type="radio" name="view" value="trash"><span>Recently deleted</span></label></fieldset>
       <div class="field"><label for="clipSearch">Search your library</label><input id="clipSearch" type="search" placeholder="Words, title or collection"></div>
-      <label class="field">Show<select id="clipView"><option value="">Everything</option><option value="saved">Saved</option><option value="pinned">Pinned</option><option value="favorite">Favorites</option><option value="trash">Recently deleted</option></select></label>
-      <label class="field">Type<select id="typeFilter"><option value="">All types</option></select></label>
+            <label class="field">Type<select id="typeFilter"><option value="">All types</option></select></label>
       <label class="field">Collection<select id="collectionFilter"></select></label>
+      <label class="field">Sort<select id="sortClips"><option value="">Newest first</option><option value="copies">Most copied</option></select></label>
     </div>
+    <div class="library-main">
     <div class="actions">
       <button type="button" id="newClip" class="btn primary">New note</button>
-      <button type="button" id="shareShown" class="btn">Share what is shown</button>
-      <button type="button" id="exportClips" class="btn">Export</button>
-      <button type="button" id="clearRecent" class="btn">Clear recent</button>
+      <button type="button" id="shareShown" class="btn quiet">Share what is shown</button>
+      <button type="button" id="exportClips" class="btn quiet">Export</button>
+      <button type="button" id="clearRecent" class="btn quiet">Clear recent</button>
     </div>
     <p class="hint" id="libraryNote">The library lives only in this browser. Clearing site data removes it. Deleted entries can be restored for 30 days.</p>
     <h2 class="sr">Entries</h2>
     <ul id="clips" class="history"></ul>
+    </div>
   </div>
 
   <div id="history" class="panel" role="tabpanel" aria-labelledby="tab-history" hidden>
@@ -146,29 +152,29 @@
   </div>
 </section>
 
-<section id="how" class="wrap split">
-  <div>
-    <h2>Two devices, one code</h2>
-    <ol class="steps">
-      <li><strong>Add what you want to move.</strong> Notes, links, code, photos or documents, up to 30 items together.</li>
-      <li><strong>Create the share.</strong> You get a code, a link and a QR code.</li>
-      <li><strong>Open it over there.</strong> Scan the QR code, follow the link or type the code.</li>
-    </ol>
-  </div>
-  <figure class="stub sample">
-    <p class="code" aria-hidden="true">7KMPA-X4T9R</p>
-    <p aria-hidden="true">1 note, 2 photos<br>Deletes tomorrow at 14:30</p>
-    <figcaption>A sample ticket. This code does not open anything.</figcaption>
-  </figure>
+<section id="latestWrap" class="wrap latest" aria-labelledby="latestTitle" hidden>
+  <div class="latest-head"><h2 id="latestTitle">Your recent shares</h2><button type="button" id="viewAll" class="btn quiet">View all</button></div>
+  <ul id="latest"></ul>
 </section>
 
-<section class="wrap uses">
-  <h2>For the small transfers of a normal day</h2>
-  <dl>
-    <div><dt>Phone to office computer</dt><dd>Scan a QR code instead of messaging a photo to yourself.</dd></div>
-    <div><dt>A link or number for someone nearby</dt><dd>Read out ten characters instead of spelling a long address.</dd></div>
-    <div><dt>A few files for a colleague</dt><dd>One code holds them all, and they can download a single ZIP.</dd></div>
+<section id="how" class="wrap block">
+  <h2>How it works</h2>
+  <ol class="steps">
+    <li><h3>Add your content</h3><p>Type or paste text, links and code, or drop in files. One share holds up to 30 items.</p></li>
+    <li><h3>Get your code</h3><p>Choose when it deletes itself, then create the share. Send the code, the link or the QR code.</p></li>
+    <li><h3>Open it anywhere</h3><p>The other person enters the code. They copy the text, save the files or download everything as a ZIP.</p></li>
+  </ol>
+</section>
+
+<section id="types" class="wrap block">
+  <h2>Features</h2>
+  <dl class="features">
+    <div><dt>Text, links and code</dt><dd>Recognised as you type, and you can change the label. Code keeps its indentation and gets line numbers.</dd></div>
+    <div><dt>Any file</dt><dd>Images, audio, video and text preview in the page. PDFs open in your browser. Up to 10 MB per share.</dd></div>
+    <div><dt>You decide how long</dt><dd>10 minutes to 7 days, open once only, or an open limit. Add a password, or revoke a share early.</dd></div>
+    <div><dt>A library in your browser</dt><dd>Keep notes and recent text with search, pins and collections. <a href="#library-tab" data-open="library">Open the library</a> or see the <button type="button" class="linkish" id="helpLink">keyboard shortcuts</button>.</dd></div>
   </dl>
+  <ul id="recentLocal" class="recent" aria-label="Recently used in this browser" hidden></ul>
 </section>
 
 <section id="privacy" class="wrap split">
@@ -188,27 +194,16 @@
 </section>
 
 <section id="faq" class="wrap faq">
-  <h2>Questions</h2>
+  <h2>Questions people ask</h2>
   <details><summary>Do I need an account?</summary><p>No. Your history and the keys that let you revoke a share are kept in this browser only. Clearing site data removes them.</p></details>
   <details><summary>I lost the code. Can it be recovered?</summary><p>If you made it in this browser, look in History. Otherwise it cannot be recovered; create a new share.</p></details>
   <details><summary>What does “open once only” do?</summary><p>The first successful retrieval deletes the share. If the connection drops during that retrieval, the content is gone, so use it only when you can send again.</p></details>
   <details><summary>Why did my upload fail?</summary><p>An upload has 30 seconds to finish. On a slow connection, send fewer or smaller files.</p></details>
 </section>
 
-<section id="types" class="wrap split">
-  <div>
-    <h2>What you can send</h2>
-    <p>Text, numbers, phone numbers, email addresses, links and code are recognised as you type, and you can change the label. Any file can be sent. Images, audio, video and text files preview in the page, and PDFs open in your browser.</p>
-  </div>
-  <div>
-    <h2>Keeping things for later</h2>
-    <p>The <a href="#library-tab" data-open="library">Library</a> keeps notes and recent text in this browser, with search, pins and collections. <button type="button" class="linkish" id="helpLink">Keyboard shortcuts</button></p>
-    <ul id="recentLocal" class="recent" aria-label="Recently used in this browser" hidden></ul>
-  </div>
-</section>
 </main>
 
-<footer class="wrap"><p>Claimcode. Shares delete themselves. <a href="/privacy">Privacy</a> <a href="/terms">Terms</a></p></footer>
+<footer class="wrap"><p>Claimcode. Shares delete themselves.</p><p><a href="/#how">How it works</a><a href="/about">About</a><a href="/#faq">FAQ</a><a href="/privacy">Privacy</a><a href="/terms">Terms</a></p></footer>
 
 <div id="overlay" class="overlay" hidden><p>Drop to add files</p></div>
 <p id="msg" class="toast" role="status"></p>
@@ -226,6 +221,7 @@
 <dialog id="commands" class="sheet" aria-label="Command menu">
   <input id="commandSearch" type="text" role="combobox" aria-expanded="true" aria-controls="commandList" aria-label="Find a command" placeholder="Type a command" autocomplete="off">
   <ul id="commandList" role="listbox" aria-label="Commands"></ul>
+  <p class="legend" aria-hidden="true"><kbd>↑↓</kbd> move <kbd>↵</kbd> run <kbd>esc</kbd> close</p>
 </dialog>
 <dialog id="help" class="sheet" aria-labelledby="helpTitle">
   <form method="dialog"><button class="btn">Close</button></form>

@@ -258,11 +258,11 @@ with sync_playwright() as p:
     g.select_option('#typeFilter', 'url'); expect(rows).to_have_count(1); g.select_option('#typeFilter', '')
     form = rows.filter(has_text='Bank details form')
     form.get_by_role('button', name='Pin').click(); expect(g.locator('#clips li.day h3').first).to_have_text('Pinned'); expect(g.locator('#clips li.day h3').nth(1)).to_have_text('Today')
-    form.get_by_role('button', name='Favorite').click(); g.select_option('#clipView', 'favorite'); expect(rows).to_have_count(1); g.select_option('#clipView', '')
+    form.get_by_role('button', name='Favorite').click(); g.check('#clipView input[value="favorite"]'); expect(rows).to_have_count(1); g.check('#clipView input[value=""]')
     form.get_by_role('button', name='Edit').click(); g.fill('#clipName', 'Office form'); g.click('#clipDialog button.primary'); expect(rows.first).to_contain_text('Office form')
     # Delete, restore, delete for good
     other = rows.filter(has_text='draft survives'); other.get_by_role('button', name='Delete').click(); expect(rows).to_have_count(1)
-    g.select_option('#clipView', 'trash'); expect(rows).to_have_count(1); rows.get_by_role('button', name='Restore').click(); expect(rows).to_have_count(0); g.select_option('#clipView', '')
+    g.check('#clipView input[value="trash"]'); expect(rows).to_have_count(1); rows.get_by_role('button', name='Restore').click(); expect(rows).to_have_count(0); g.check('#clipView input[value=""]')
     expect(rows).to_have_count(2)
     # Copy with the keyboard, export, share a selection
     rows.filter(has_text='Office form').focus(); g.keyboard.press('c'); expect(rows.filter(has_text='Office form')).to_contain_text('copied 1 time')
@@ -340,4 +340,48 @@ with sync_playwright() as p:
         receiver.context.close()
     assert not errors, errors
     print(f'E2E SCENARIOS PASS ({BROWSER})')
+    browser.close()
+# The sharing box: add buttons, a wrong code, recent shares, safe retry, library sorting and the phone layout.
+with sync_playwright() as p:
+    browser = getattr(p, BROWSER).launch(); errors = []
+    g = browser.new_context(ignore_https_errors=True, viewport={'width': 390, 'height': 760}, service_workers='block').new_page()
+    g.on('pageerror', lambda e: errors.append(str(e))); g.goto(U + '/')
+    dock = lambda: g.evaluate("getComputedStyle(document.querySelector('.go')).position")
+    nav = g.locator('.tabs').bounding_box(); assert nav['y'] + nav['height'] >= 759, ('navigation is at the bottom', nav)
+    assert dock() == 'static'
+    g.click('#addLink'); expect(g.locator('#items textarea')).to_have_count(1); expect(g.locator('#items select')).to_have_value('url')
+    g.locator('#items textarea').fill('https://example.com'); assert dock() == 'sticky'
+    g.click('#addCode'); expect(g.locator('#items textarea')).to_have_count(2); expect(g.locator('#items select').nth(1)).to_have_value('code')
+    with g.expect_file_chooser(): g.click('#pickFiles')
+    g.click('#tab-receive'); g.fill('#code', 'aaaaa-bbbbb'); g.press('#code', 'Enter'); expect(g.locator('#codebox')).to_have_class('codebox bad')
+    g.fill('#code', 'AA'); expect(g.locator('#codebox')).to_have_class('codebox')
+    # The first reply is lost after the server has made the share: the retry must get the same one.
+    made = []
+    def lose_first(route):
+        response = route.fetch(); made.append(response.json()['code'])
+        route.abort() if len(made) == 1 else route.fulfill(response=response)
+    g.route('**/api/shares', lose_first)
+    g.click('#tab-send'); g.click('#make'); expect(g.locator('#ticket output')).to_be_visible(); g.unroute('**/api/shares')
+    assert len(made) == 2 and made[0] == made[1], made
+    code = g.locator('#ticket output').inner_text(); assert re.fullmatch(r'[2-9A-Z]{5}-[2-9A-Z]{5}', code), repr(code)
+    for w in (320, 390, 820, 1280):
+        g.set_viewport_size({'width': w, 'height': 760})
+        assert g.evaluate('document.documentElement.scrollWidth <= innerWidth'), ('ticket overflow', w)
+        assert g.evaluate("(()=>{const o=document.querySelector('#ticket output');return o.scrollWidth<=o.clientWidth})()"), ('code clipped', w)
+    expect(g.locator('#latest li')).to_have_count(1); g.click('#viewAll'); expect(g.locator('#history')).to_be_visible()
+    # Most copied first
+    g.click('#tab-library')
+    for text in ('rarely used', 'often used'):
+        g.click('#newClip'); g.fill('#clipText', text); g.click('#clipForm button.primary')
+    g.locator('#clips li.clip', has_text='rarely used').get_by_role('button', name='Edit').click(); g.click('#clipForm button.primary')
+    expect(g.locator('#clips li.clip').first).to_contain_text('rarely used')
+    g.context.grant_permissions(['clipboard-read', 'clipboard-write'], origin=U) if CLIPBOARD else None
+    if CLIPBOARD:
+        g.locator('#clips li.clip', has_text='often used').get_by_role('button', name='Copy').click()
+        g.select_option('#sortClips', 'copies'); expect(g.locator('#clips li.clip').first).to_contain_text('often used')
+    for path in ('/about', '/privacy', '/terms', '/nowhere'):
+        g.set_viewport_size({'width': 320, 'height': 700}); g.goto(U + path); expect(g.locator('h1')).to_be_visible()
+        assert g.evaluate('document.documentElement.scrollWidth <= innerWidth'), ('overflow', path)
+    assert not errors, errors
+    print(f'E2E SHARING BOX PASS ({BROWSER})')
     browser.close()

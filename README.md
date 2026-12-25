@@ -20,7 +20,7 @@ Settings are listed in `.env.example`.
 Content is **not** encrypted at rest or end to end, and files are not scanned. There is no HTTPS of its own, and only one instance can run. It has not been deployed or checked on a real host.
 
 ## Documentation
-[Architecture](docs/ARCHITECTURE.md) · [API](docs/API.md) · [Security](docs/SECURITY.md) · [Testing](docs/TESTING.md) · [Deployment](deploy/README.md) · [Troubleshooting](docs/TROUBLESHOOTING.md) · [Contributing](CONTRIBUTING.md) · [Status against the specification](MASTER_SPEC_AUDIT.md)
+[Design](docs/DESIGN.md) · [Architecture](docs/ARCHITECTURE.md) · [API](docs/API.md) · [Security](docs/SECURITY.md) · [Testing](docs/TESTING.md) · [Deployment](deploy/README.md) · [Troubleshooting](docs/TROUBLESHOOTING.md) · [Contributing](CONTRIBUTING.md) · [Status against the specification](MASTER_SPEC_AUDIT.md)
 
 Privacy and terms drafts are served at `/privacy` and `/terms`.
 

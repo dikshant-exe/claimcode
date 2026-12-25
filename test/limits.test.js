@@ -26,3 +26,12 @@ test('data survives SIGKILL and restart; database is intact',async t=>{const db=
   assert.equal((await post(port,'retrieve',a)).status,200);const {DatabaseSync}=require('node:sqlite');const d=new DatabaseSync(db);assert.equal(d.prepare('PRAGMA integrity_check').get().integrity_check,'ok');d.close()});
 test('download cap refuses without consuming an open-once share',async t=>{const db=tmp();let p=await start(t,{db,maxDownloads:0});const a=await post(p,'shares',{...share(),once:true});assert.equal((await post(p,'retrieve',a)).status,503);p=await start(t,{db});assert.equal((await post(p,'retrieve',a)).status,200)});
 test('database from the previous version is migrated',async t=>{const db=tmp(),{DatabaseSync}=require('node:sqlite');const d=new DatabaseSync(db);d.exec('CREATE TABLE shares(id TEXT PRIMARY KEY,items TEXT,expires INTEGER,salt BLOB,pw BLOB,once INTEGER,owner TEXT)');d.close();assert.equal((await post(await start(t,{db}),'shares',share())).status,201)});
+test('a repeated key returns the same share, a new key does not, and no second copy is stored',async t=>{const p=await start(t,{maxShares:2});const key='a'.repeat(32);
+  const a=await post(p,'shares',{...share(),key}),b=await post(p,'shares',{...share(),key});assert.equal(b.status,201);assert.equal(b.code,a.code);
+  const c=await post(p,'shares',{...share(),key:'b'.repeat(32)});assert.notEqual(c.code,a.code);
+  assert.equal((await post(p,'shares',share())).status,507);
+  assert.notEqual((await post(p,'shares',{...share(),key},'9.9.9.9')).code,a.code)});
+test('a locked database gives a plain error, leaks nothing and recovers',async t=>{const {DatabaseSync}=require('node:sqlite');const file=tmp();const p=await start(t,{db:file});
+  const lock=new DatabaseSync(file);lock.exec('BEGIN EXCLUSIVE');const r=await post(p,'shares',share());
+  assert.equal(r.status,500);assert.equal(r.error,'Server error.');assert.equal(r.code,undefined);
+  lock.exec('ROLLBACK');lock.close();assert.equal((await post(p,'shares',share())).status,201)});

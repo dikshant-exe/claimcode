@@ -62,8 +62,9 @@ async function loadLibrary() {
   renderLibrary();
   renderRecent();
 }
+const currentView = () => $('#clipView input:checked').value;
 function shownClips() {
-  const query = $('#clipSearch').value.trim().toLowerCase(), view = $('#clipView').value, type = $('#typeFilter').value, group = $('#collectionFilter').value;
+  const query = $('#clipSearch').value.trim().toLowerCase(), view = currentView(), type = $('#typeFilter').value, group = $('#collectionFilter').value;
   return libraryClips.filter(c => (view === 'trash' ? c.deleted : !c.deleted)
     && (view !== 'saved' || c.saved) && (view !== 'favorite' || c.favorite) && (view !== 'pinned' || c.pinned)
     && (!type || c.as === type) && (!group || c.collection === group)
@@ -101,11 +102,15 @@ function clipRow(c) {
 function renderLibrary() {
   const list = shownClips();
   const active = libraryClips.filter(c => !c.deleted);
-  $('#shareShown').disabled = !list.length || $('#clipView').value === 'trash';
+  $('#shareShown').disabled = !list.length || currentView() === 'trash';
   $('#clearRecent').disabled = !active.some(c => !c.saved && !c.pinned && !c.favorite);
   if (!list.length) {
     $('#clips').replaceChildren(el('li', { className: 'empty' }, el('strong', { textContent: libraryClips.length ? 'Nothing matches.' : 'Your library is empty.' }),
       el('p', { textContent: libraryClips.length ? 'Change the search or filters.' : 'Save a note here, or create a share and its text appears as recent. It stays in this browser.' })));
+    return;
+  }
+  if ($('#sortClips').value === 'copies') {
+    $('#clips').replaceChildren(...[...list].sort((a, b) => b.copies - a.copies || b.updated - a.updated).map(clipRow));
     return;
   }
   const rows = [];
@@ -144,7 +149,7 @@ $('#clipForm').onsubmit = async e => {
 };
 $('#clipCancel').onclick = () => $('#clipDialog').close();
 $('#newClip').onclick = () => editClip(null);
-for (const id of ['#clipSearch', '#clipView', '#typeFilter', '#collectionFilter']) $(id).oninput = renderLibrary;
+for (const id of ['#clipSearch', '#clipView', '#typeFilter', '#collectionFilter', '#sortClips']) $(id).oninput = renderLibrary;
 $('#typeFilter').append(...Object.entries(TYPE_NAMES).map(([value, textContent]) => el('option', { value, textContent })));
 $('#shareShown').onclick = () => useClips(shownClips().slice().reverse());
 $('#clearRecent').onclick = async e => {

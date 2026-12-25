@@ -58,6 +58,7 @@ function show(name, focus = false) {
     $('#' + tab.getAttribute('aria-controls')).hidden = !on;
     if (on && focus) tab.focus();
   }
+  document.body.dataset.view = name;
   if (name === 'history') { renderHistory(); refreshStatus(); }
   if (name === 'library') loadLibrary();
 }
@@ -249,6 +250,18 @@ function resetComposer() {
 }
 
 $('#addText').onclick = () => addText();
+/** Link and Code take the empty box if there is one, and add a new one if not. */
+function addAs(as) {
+  const empty = textareas().find(t => !t.value);
+  if (!empty) return addText(true, '', as);
+  const type = /** @type {HTMLSelectElement} */ (empty.closest('.item')?.querySelector('select'));
+  type.value = as;
+  type.dispatchEvent(new Event('change'));
+  empty.focus();
+}
+$('#addLink').onclick = () => addAs('url');
+$('#addCode').onclick = () => addAs('code');
+$('#pickFiles').onclick = () => $('#files').click();
 $('#files').onchange = e => { addFiles(e.target.files); e.target.value = ''; };
 const sending = () => !$('#send').hidden && !$('#composer').hidden && !$('#make').disabled;
 document.onpaste = e => {
@@ -318,11 +331,17 @@ const send = (body, progress) => new Promise((ok, no) => {
     try { d = JSON.parse(x.responseText); } catch { return no(Error(offline)); }
     x.status === 201 ? ok(d) : no(Error(d.error));
   };
-  x.onerror = () => no(Error(offline));
+  x.onerror = () => no(Object.assign(Error(offline), { lost: true }));
   x.onabort = () => no(Error('Upload cancelled. Your items are still here.'));
   x.send(body);
 });
 
+/** The same content keeps the same key, so trying again cannot create a duplicate. */
+let lastRequest = '', lastKey = '';
+const requestKey = request => {
+  if (request !== lastRequest) { lastRequest = request; lastKey = [...crypto.getRandomValues(new Uint8Array(16))].map(n => n.toString(16).padStart(2, '0')).join(''); }
+  return lastKey;
+};
 let creating = false;
 async function create() {
   if (creating) return;
@@ -347,9 +366,18 @@ async function create() {
       : { kind: 'file', name: i.file.name, type: i.file.type, data: (await dataUrl(i.file)).split(',')[1] || '' });
     if (cancelled) throw Error('Upload cancelled. Your items are still here.');
     const options = { minutes: minutes(), password: $('#newpw').value, once: $('#once').checked, maxViews: +$('#maxViews').value || undefined };
-    const body = JSON.stringify({ items, ...options });
+    const request = JSON.stringify({ items, ...options });
+    const body = JSON.stringify({ items, ...options, key: requestKey(request) });
     if (new Blob([body]).size > MAX_BODY) throw Error('This share is too large. Remove some text or files.');
-    const d = await send(body, part => $('#bar').value = part);
+    const progress = part => { $('#bar').value = part; };
+    const d = await send(body, progress).catch(async e => {
+      if (!e.lost) throw e;
+      make.textContent = 'Retrying…';
+      await new Promise(done => setTimeout(done, 1000));
+      if (cancelled) throw Error('Upload cancelled. Your items are still here.');
+      return send(body, progress);
+    });
+    lastRequest = '';
     const summary = [texts.length && plural(texts.length, 'text'), chosen.length && plural(chosen.length, 'file')].filter(Boolean).join(', ');
     const share = {
       code: d.code, owner: d.owner, expires: d.expires, created: Date.now(), once: options.once, protected: !!options.password,
@@ -407,7 +435,7 @@ function showTicket(share, fresh = false) {
   $('#ticket').replaceChildren(
     el('div', { className: 'stub' },
       el('div', {}, heading,
-        el('output', { className: 'code', textContent: pretty(share.code) }),
+        el('output', { className: 'code', ariaLabel: 'Code ' + pretty(share.code), textContent: pretty(share.code) }),
         el('p', { textContent: share.summary }),
         el('ul', {}, ...facts.map(f => el('li', { textContent: f })))),
       el('div', { className: 'scan' }, qrSvg(link), el('p', { textContent: 'Scan with a phone camera' }))),
@@ -444,19 +472,35 @@ const statusOf = s => s.ended === 'revoked' ? 'Revoked'
     : s.ended ? (s.once ? 'Opened or removed' : 'No longer available')
       : 'Active';
 
+/** How much of a share's lifetime is left, drawn as a draining line. */
+function lifeBar(share) {
+  const bar = el('span', { className: 'life', ariaHidden: 'true' });
+  bar.style.setProperty('--left', String(Math.max(0, Math.min(1, (share.expires - Date.now()) / (share.expires - share.created)))));
+  return bar;
+}
 let confirming = '';
+/** The three newest shares that still open, under the sharing box. */
+function renderLatest(all) {
+  const list = all.filter(s => !ended(s)).slice(0, 3);
+  $('#latestWrap').hidden = !list.length;
+  $('#latest').replaceChildren(...list.map(s => el('li', {},
+    el('span', { className: 'name' }, el('strong', { textContent: s.label || s.summary || 'Share' }), el('small', { textContent: left(s.expires) })),
+    el('code', { textContent: pretty(s.code) }),
+    Object.assign(button('Show', () => { show('send'); showTicket({ ...s, summary: s.summary || '' }); $('#workspace').scrollIntoView(); }), { ariaLabel: 'Show share ' + pretty(s.code) }))));
+}
+$('#viewAll').onclick = () => { show('history'); $('#workspace').scrollIntoView(); };
 function renderHistory() {
   const all = history_(), query = $('#search').value.trim().toLowerCase();
   const active = all.filter(s => !ended(s)).length;
   $('#historyCount').hidden = !active;
   $('#historyCount').textContent = active;
+  renderLatest(all);
   $('#clearEnded').disabled = !all.some(ended);
   const flat = query.replace(/-/g, '');
   const list = all.filter(s => !query || s.code.toLowerCase().includes(flat) ||
     [s.label, s.summary, ...(s.names || [])].join('\n').toLowerCase().includes(query));
   if (!list.length) {
-    $('#recent').replaceChildren(el('li', { className: 'empty' },
-      el('strong', { textContent: all.length ? 'Nothing matches that search.' : 'No shares yet.' }),
+    $('#recent').replaceChildren(el('li', { className: 'empty' }, el('strong', { textContent: all.length ? 'Nothing matches that search.' : 'No shares yet.' }),
       el('p', { textContent: all.length ? 'Try part of a name or code.' : 'Shares you create in this browser appear here, so you can copy or revoke them.' }),
       !all.length && button('Create a share', () => { show('send'); textareas()[0]?.focus(); }, 'primary')));
     return;
@@ -471,7 +515,8 @@ function renderHistory() {
         el('strong', { textContent: name }),
         el('span', { className: 'status' + (over ? '' : ' on'), textContent: statusOf(s) }),
         el('p', {}, el('code', { textContent: pretty(s.code) }),
-          [s.label && s.summary, s.protected && 'password', s.once && 'opens once', over ? (s.created ? 'made ' + when(s.created) : '') : left(s.expires)].filter(Boolean).map(x => ' · ' + x).join(''))),
+          [s.label && s.summary, s.protected && 'password', s.once && 'opens once', over ? (s.created ? 'made ' + when(s.created) : '') : left(s.expires)].filter(Boolean).map(x => ' · ' + x).join('')),
+        !over && s.created && lifeBar(s)),
       el('div', { className: 'actions' }, ...(over
         ? [button('Remove from history', () => save(history_().filter(x => x.code !== s.code)))]
         : [button('Copy link', () => copy(linkFor(s.code), 'Link copied.')), button('QR', () => { show('send'); showTicket({ ...s, summary: s.summary || '' }); }), ...revoke])));
@@ -517,6 +562,7 @@ $('#code').oninput = e => {
   $('#pw').value = '';
   $('#getError').textContent = '';
 };
+new MutationObserver(() => $('#codebox').classList.toggle('bad', !!$('#getError').textContent)).observe($('#getError'), { childList: true });
 function clearResult() {
   unsaved = false;
   $('#result').replaceChildren();
@@ -628,6 +674,7 @@ $('#get').onsubmit = async e => {
   if (code.length !== 10) { error.textContent = 'A code has 10 letters and numbers.'; $('#code').focus(); return; }
   go.disabled = true;
   go.textContent = 'Opening…';
+  $('#codebox').classList.add('busy');
   try {
     const d = await api('/api/retrieve', { code, password: $('#pw').value });
     history.replaceState(null, '', location.pathname);
@@ -640,6 +687,7 @@ $('#get').onsubmit = async e => {
       $('#pw').focus();
     } else error.textContent = err.message;
   }
+  $('#codebox').classList.remove('busy');
   go.disabled = false;
   go.textContent = 'Open share';
 };
@@ -656,6 +704,8 @@ function fromHash() {
   $('#open').focus();
 }
 addEventListener('hashchange', fromHash);
+// The information sections are only on the Send screen, so a link to one goes there first.
+for (const link of document.querySelectorAll('a[href^="/#"]')) link.addEventListener('click', () => { if (location.pathname === '/') show('send'); });
 
 const themeButton = $('#theme');
 const paintTheme = () => themeButton.textContent = document.documentElement.dataset.theme === 'dark' ? 'Light theme' : 'Dark theme';

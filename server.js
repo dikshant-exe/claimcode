@@ -30,6 +30,8 @@ function createApp({db:file=':memory:',now=Date.now,trustProxy=false,quota=500e6
   const used_=k=>/** @type {any} */(db.prepare('SELECT n FROM limits WHERE k=? AND until>=?').get(sha(k),now()))?.n||0;
   const bump=(k,win)=>/** @type {any} */(db.prepare('INSERT INTO limits VALUES(?1,1,?3) ON CONFLICT(k) DO UPDATE SET n=CASE WHEN until<?2 THEN 1 ELSE n+1 END,until=CASE WHEN until<?2 THEN ?3 ELSE until END RETURNING n').get(sha(k),now(),now()+win)).n;
   let inflight=0,downloads=0;const uploading=new Map(),fetching=new Map();
+  // Answers to recent creations, so a retry after a lost reply gets the same share. Memory only, never written to disk.
+  const replies=new Map(),KEEP=600000;
   const sweep=()=>{try{if(db.prepare('DELETE FROM shares WHERE expires<=?').run(now()).changes)db.exec('DELETE FROM views WHERE id NOT IN (SELECT id FROM shares)')}catch(e){console.error('cleanup failed:',e.message)}try{db.prepare('DELETE FROM limits WHERE until<?').run(now())}catch(e){console.error('cleanup failed:',e.message)}};
   const timer=setInterval(sweep,60000);timer.unref();
   const send=(res,status,body,type='application/json')=>{res.writeHead(status,{'Content-Type':type,'Cache-Control':res.getHeader('Cache-Control')||'no-store','X-Content-Type-Options':'nosniff','Referrer-Policy':'no-referrer','X-Frame-Options':'DENY','X-Robots-Tag':type.startsWith('text/html')&&status===200?'all':'noindex','Content-Security-Policy':"default-src 'self'; img-src 'self' data:; media-src data:; frame-ancestors 'none'; base-uri 'none'; form-action 'self'",'Cross-Origin-Opener-Policy':'same-origin','Cross-Origin-Resource-Policy':'same-origin','Permissions-Policy':'camera=(), microphone=(), geolocation=()'});res.end(type==='application/json'?JSON.stringify(body):body)};
@@ -39,15 +41,17 @@ function createApp({db:file=':memory:',now=Date.now,trustProxy=false,quota=500e6
     req.on('end',()=>{clearTimeout(t);try{ok(JSON.parse(Buffer.concat(c).toString()))}catch{no(400)}});
     req.on('error',()=>fail(400));req.on('close',()=>{if(!req.complete)fail(400)})});
   const busy=(res,msg)=>{res.setHeader('Retry-After','10');res.setHeader('Connection','close');send(res,503,{error:msg})};
-  const files=Object.fromEntries([['index.html','text/html; charset=utf-8'],['app.js','text/javascript'],['theme.js','text/javascript'],['zip.js','text/javascript'],['detect.js','text/javascript'],['library.js','text/javascript'],['commands.js','text/javascript'],['vendor/qrcode.js','text/javascript'],['style.css','text/css'],['favicon.svg','image/svg+xml'],['sw.js','text/javascript'],['manifest.webmanifest','application/manifest+json'],['icon-192.png','image/png'],['icon-512.png','image/png'],['icon-maskable.png','image/png'],['og.png','image/png'],['privacy.html','text/html; charset=utf-8'],['terms.html','text/html; charset=utf-8'],['fonts/bricolage.woff2','font/woff2'],['fonts/instrument.woff2','font/woff2']].map(([f,t])=>['/'+(f==='index.html'?'':f.replace(/\.html$/,'')),[f,t]]));
+  const files=Object.fromEntries([['index.html','text/html; charset=utf-8'],['app.js','text/javascript'],['theme.js','text/javascript'],['zip.js','text/javascript'],['detect.js','text/javascript'],['library.js','text/javascript'],['commands.js','text/javascript'],['vendor/qrcode.js','text/javascript'],['style.css','text/css'],['favicon.svg','image/svg+xml'],['sw.js','text/javascript'],['manifest.webmanifest','application/manifest+json'],['icon-192.png','image/png'],['icon-512.png','image/png'],['icon-maskable.png','image/png'],['og.png','image/png'],['about.html','text/html; charset=utf-8'],['privacy.html','text/html; charset=utf-8'],['terms.html','text/html; charset=utf-8'],['fonts/instrument.woff2','font/woff2'],['fonts/martian.woff2','font/woff2']].map(([f,t])=>['/'+(f==='index.html'?'':f.replace(/\.html$/,'')),[f,t]]));
   // Canonical address, social image and sitemap need the public origin, which only the operator knows.
   const origin=publicUrl&&new URL(publicUrl).origin;
   const robots='User-agent: *\nDisallow: /api/\n'+(origin?'Sitemap: '+origin+'/sitemap.xml\n':'');
-  const page=(f,t)=>{const body=fs.readFileSync(path.join(__dirname,'public',f));return f==='index.html'&&origin?body.toString().replace('</head>',`<link rel="canonical" href="${origin}/">\n<meta property="og:url" content="${origin}/">\n<meta property="og:image" content="${origin}/og.png">\n<meta name="twitter:card" content="summary_large_image">\n</head>`):body};
+  const page=(f,t)=>{const body=fs.readFileSync(path.join(__dirname,'public',f));if(!origin||!t.startsWith('text/html'))return body;
+    const url=origin+(f==='index.html'?'/':'/'+f.replace(/\.html$/,''));
+    return body.toString().replace('</head>',`<link rel="canonical" href="${url}">\n<meta property="og:url" content="${url}">\n<meta property="og:image" content="${origin}/og.png">\n<meta name="twitter:card" content="summary_large_image">\n</head>`)};
   const server=http.createServer(async(req,res)=>{try{
     if((req.method==='GET'||req.method==='HEAD')&&files[String(req.url).split('?')[0]]){const[f,t]=files[String(req.url).split('?')[0]];if(t==='font/woff2')res.setHeader('Cache-Control','public, max-age=604800');return send(res,200,page(f,t),t)}
     if((req.method==='GET'||req.method==='HEAD')&&req.url==='/robots.txt')return send(res,200,robots,'text/plain; charset=utf-8');
-    if((req.method==='GET'||req.method==='HEAD')&&req.url==='/sitemap.xml'&&origin)return send(res,200,'<?xml version="1.0" encoding="UTF-8"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">'+['/','/privacy','/terms'].map(p=>'<url><loc>'+origin+p+'</loc></url>').join('')+'</urlset>','application/xml')
+    if((req.method==='GET'||req.method==='HEAD')&&req.url==='/sitemap.xml'&&origin)return send(res,200,'<?xml version="1.0" encoding="UTF-8"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">'+['/','/about','/privacy','/terms'].map(p=>'<url><loc>'+origin+p+'</loc></url>').join('')+'</urlset>','application/xml')
     // A mistyped address in a browser gets a page with a way back, not raw JSON.
     if((req.method==='GET'||req.method==='HEAD')&&String(req.headers.accept).includes('text/html'))return send(res,404,fs.readFileSync(path.join(__dirname,'public','404.html')),'text/html; charset=utf-8');
     if(req.method!=='POST'||!/^application\/json/.test(req.headers['content-type']||''))return send(res,404,{error:'Not found'});
@@ -64,6 +68,9 @@ function createApp({db:file=':memory:',now=Date.now,trustProxy=false,quota=500e6
     }else b=await read(req,4096);
     if(!b||typeof b!=='object')throw 400;sweep();
     if(req.url==='/api/shares'){
+      const again=/^[0-9a-f]{32}$/.test(str(b.key))?sha(ip+'|'+b.key):null;
+      for(const[k0,v]of replies){if(v.until>now()&&replies.size<=1000)break;replies.delete(k0)}
+      if(again&&replies.has(again))return send(res,201,replies.get(again).out);
       if(bump('c'+ip,600000)>20)return send(res,429,{error:'Too many shares. Try again later.'});
       const items=b.items;let size=0;
       if(!Array.isArray(items)||!items.length||items.length>30)return send(res,400,{error:'Add 1 to 30 items.'});
@@ -90,7 +97,9 @@ function createApp({db:file=':memory:',now=Date.now,trustProxy=false,quota=500e6
         db.exec('COMMIT');
       }catch(e){try{db.exec('ROLLBACK')}catch{/* SQLite already rolled back; keep the first error */}throw e}
       if(full)return send(res,full[0],{error:full[1]});
-      return send(res,201,{code:k,owner,expires});
+      const out={code:k,owner,expires};
+      if(again)replies.set(again,{out,until:now()+KEEP});
+      return send(res,201,out);
     }
     if(req.url==='/api/retrieve'){
       if(used_('r'+ip)>=10)return send(res,429,{error:'Too many attempts. Wait a minute.'});

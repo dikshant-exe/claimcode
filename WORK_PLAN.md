@@ -1,18 +1,35 @@
 # Work plan
 
-Source of requirements: the owner's master specification. Section-by-section status is in `MASTER_SPEC_AUDIT.md`.
+Sources, in order of authority: the owner's latest design brief (24 Dec, three references), the master specification (29 sections), `MASTER_SPEC_AUDIT.md`. A box is ticked only after it has been run and checked.
 
-## Done
-Core sharing; composer with types, code editor, reorder and preview; open limits; local library, drafts, collections; command menu and shortcuts; file previews, PDF hand-off and ZIP; installable offline shell; SEO; documentation and legal drafts; CI on Chromium, Firefox and WebKit.
+## A. Redesign (green and off-white, large centred send box)
+- [ ] Colour and type system, light and dark
+- [ ] Header and navigation; phone bottom bar
+- [ ] Hero headline and one large centred sharing box (Send, Receive, Library, My shares)
+- [ ] Composer: Text, Link, Code, Files, drop zone, settings, create button
+- [ ] Created-share screen, receive screen, errors, empty states
+- [ ] Recent shares (real ones from this browser only)
+- [ ] How it works, features, limits and privacy, FAQ, footer
+- [ ] About page (new), Privacy, Terms, 404
+- [ ] Remove the rejected ten-cells styling
 
-## Next, needs no outside input
-1. "Most copied" sorting in the library.
-2. Automatic retry for failed uploads without creating duplicate shares (needs an idempotency key).
-3. Inject database failures in tests.
-4. Manual screen reader pass (needs a person or device).
+## B. Specification gaps that need no outside input
+- [ ] SEO: canonical and sitemap entries for every public page (§18)
+- [ ] "Most copied" sorting in the library (§9)
+- [ ] Automatic upload retry that cannot create a duplicate share (§20)
+- [ ] Database failure test (§19)
+
+## C. Proof before pushing
+- [ ] Unit tests, type check, browser tests, accessibility check
+- [ ] Screenshots: phone, tablet, desktop, light and dark
+- [ ] Commit, push to `beta`, CI on Chromium, Firefox and WebKit
+- [ ] Audit and README updated with what was actually run
+
+## Still open after this (not claimed as done)
+Rich-text formatting (§6), context menus (§11), streaming or chunked uploads (§20), object storage and PostgreSQL (§13), manual screen reader pass (§17), real phones (§16).
 
 ## Blocked on the owner
-Hosting, domain and deployment approval; storage architecture decision; operator details and licence; checks on real phones.
+Hosting, domain and deployment (§24, §28); storage decision; operator name, contact and licence.
 
 ## Rules
-Work on `beta`; never change `main` or deploy without approval; never force-push.
+Work on `beta`; never change `main` or deploy without approval; never force-push; no invented claims or figures.
