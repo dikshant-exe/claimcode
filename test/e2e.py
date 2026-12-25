@@ -1,3 +1,4 @@
+import ssl, urllib.request
 # Browser tests. Needs: pip install playwright==1.63.0 zxing-cpp==2.3.0 pillow, and a fresh server (npm start).
 # Accessibility checks also run when axe-core is installed (npm install --no-save axe-core@4.11.0).
 # The server allows 20 new shares per 10 minutes per address, so restart it between runs.
@@ -320,7 +321,19 @@ with sync_playwright() as p:
     browser = getattr(p, BROWSER).launch(); errors = []
     def fresh():
         g = browser.new_context(ignore_https_errors=True, accept_downloads=True, service_workers='block').new_page()
-        g.on('pageerror', lambda e: errors.append(str(e))); g.goto(U + '/'); return g
+        g.on('pageerror', lambda e: errors.append(str(e)))
+        log = []
+        g.on('request', lambda r: log.append(('sent', r.url))); g.on('requestfinished', lambda r: log.append(('done', r.url)))
+        g.on('requestfailed', lambda r: log.append(('failed', r.url + ' ' + str(r.failure)))); g.on('domcontentloaded', lambda _: log.append(('dom', '')))
+        try: g.goto(U + '/')
+        except Exception:
+            done = {u for kind, u in log if kind != 'sent'}
+            print('DIAG contexts', len(browser.contexts), 'pending', [u for kind, u in log if kind == 'sent' and u not in done])
+            print('DIAG log', log)
+            try: print('DIAG server', urllib.request.urlopen(U + '/healthz', timeout=5, context=ssl._create_unverified_context()).read())
+            except Exception as e: print('DIAG server', e)
+            raise
+        return g
     cases = [('number', '9801234567890'), ('plain text', 'Meet at the gate at five.'), ('URL', 'https://example.com/a?b=1&c=2'), ('code', 'for (const x of list) {\n  print(x);\n}')]
     files = [('image', 'dot.png', 'image/png', PNG), ('file', 'data.bin', 'application/octet-stream', bytes(range(256)))]
     for name, value in cases + [(n, None) for n, *_ in files]:
