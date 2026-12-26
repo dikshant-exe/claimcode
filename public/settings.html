@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Settings · Claimcode</title>
+<meta name="description" content="Theme, keyboard shortcuts and the data Claimcode keeps in this browser.">
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/style.css">
+<script src="/theme.js"></script>
+</head>
+<body class="sub">
+<a class="skip" href="#main">Skip to content</a>
+<header class="top">
+  <a class="brand" href="/"><img src="/favicon.svg" alt="" width="32" height="32">Claimcode</a>
+  <nav class="pill" aria-label="Site"><i aria-hidden="true"></i><a href="/">Home</a><a href="/features">Features</a><a href="/about">About</a></nav>
+  <div class="tools"><button type="button" id="theme" class="btn">Dark theme</button></div>
+</header>
+<main id="main"><div class="banner"><div class="wrap"><h1>Settings</h1><p>Saved in this browser only.</p></div></div><section class="wrap group"><h2>Appearance</h2><div><fieldset><legend>Theme</legend><div class="segments three"><label><input type="radio" name="theme" value=""><span>Device</span></label><label><input type="radio" name="theme" value="light"><span>Light</span></label><label><input type="radio" name="theme" value="dark"><span>Dark</span></label></div></fieldset></div></section>
+<section class="wrap group"><h2>Keyboard</h2><div><label class="switch"><input id="single" type="checkbox" role="switch"><span><strong>Single-key shortcuts</strong><small>Turn off if they clash with speech input.</small></span></label></div></section>
+<section class="wrap group"><h2>Your data</h2><div><p>This removes your library, share history, drafts and settings from this browser. Shares already on the server stay until they expire, and you lose the ability to revoke them.</p><p><button type="button" id="wipe" class="btn danger">Delete data in this browser</button></p><p id="done" role="status"></p></div></section>
+<dialog id="sure" aria-labelledby="sureTitle"><h2 id="sureTitle">Delete everything saved here?</h2><p>This cannot be undone.</p><form method="dialog" class="actions"><button class="btn">Keep it</button><button class="btn danger" value="yes">Delete</button></form></dialog></main>
+<footer class="site"><div class="wrap"><p class="lead">Copy here.<br>Paste anywhere.</p><div><h2>Use</h2><a href="/#workspace">Send or receive</a><a href="/features">Features</a><a href="/help">Help</a></div><div><h2>Project</h2><a href="/about">About</a><a href="/settings">Settings</a><a href="/#faq">FAQ</a></div><div><h2>Legal</h2><a href="/privacy">Privacy</a><a href="/terms">Terms</a></div></div></footer>
+<script src="/nav.js"></script>
+<script src="/settings.js"></script>
+</body>
+</html>

@@ -9,7 +9,7 @@
 <link rel="stylesheet" href="/style.css">
 <link rel="manifest" href="/manifest.webmanifest">
 <link rel="apple-touch-icon" href="/icon-192.png">
-<meta name="theme-color" content="#0a4a31">
+<meta name="theme-color" content="#c2310f">
 <meta property="og:type" content="website">
 <meta property="og:title" content="Claimcode: share text and files with one code">
 <meta property="og:description" content="Send text, links and files to another device with a short code or QR. No account.">
@@ -19,16 +19,16 @@
 <body data-view="send">
 <a class="skip" href="#workspace">Skip to the sharing box</a>
 <header class="top">
-  <a class="brand" href="/"><img src="/favicon.svg" alt="" width="30" height="30">Claimcode</a>
-  <nav aria-label="Site"><a href="/#how">How it works</a><a href="/about">About</a><a href="/#faq">FAQ</a><a href="/privacy">Privacy</a></nav>
-  <button type="button" id="commandButton" class="btn" aria-label="Commands" aria-keyshortcuts="Control+K Meta+K"><kbd>Ctrl K</kbd></button>
-  <button type="button" id="theme" class="btn">Dark theme</button>
+  <a class="brand" href="/"><img src="/favicon.svg" alt="" width="32" height="32">Claimcode</a>
+  <nav class="pill" aria-label="Site"><i aria-hidden="true"></i><a href="/" aria-current="page">Home</a><a href="/features">Features</a><a href="/about">About</a></nav>
+  <div class="tools"><button type="button" id="commandButton" class="btn" aria-label="Commands" aria-keyshortcuts="Control+K Meta+K"><kbd>Ctrl K</kbd></button>
+  <button type="button" id="theme" class="btn">Dark theme</button></div>
 </header>
 
 <main>
 <section class="hero wrap">
-  <h1>Share anything. <span>Get a code.</span></h1>
-  <p>Send text, links, code and files to another device with one short code. No account.</p>
+  <h1>Copy here. <span>Paste anywhere.</span></h1>
+  <p>Text, links, code and files move to another device with one ten-character code. No account, and every share deletes itself.</p>
 </section>
 
 <section id="workspace" class="workspace wrap" aria-label="Sharing">
@@ -157,47 +157,45 @@
   <ul id="latest"></ul>
 </section>
 
-<section class="wrap facts" aria-label="At a glance">
-  <dl>
-    <div><dt>No account</dt><dd>Open the page and share.</dd></div>
-    <div><dt>10 MB per share</dt><dd>Up to 30 items together.</dd></div>
-    <div><dt>10 minutes to 7 days</dt><dd>Then it deletes itself.</dd></div>
-    <div><dt>Password if you want</dt><dd>Or let it open only once.</dd></div>
-  </dl>
-</section>
-
-<section class="wrap arrives">
-  <div>
-    <h2>One code carries all of it</h2>
-    <p>Put a note, a link and a file in the same share. The other person types ten characters and gets everything, ready to copy or save.</p>
+<section class="band" aria-label="What one code carries">
+  <div class="wrap arrives">
+    <div>
+      <h2>One code carries all of it</h2>
+      <p>Put a note, a link and a file in the same share. The other person types ten characters and gets everything, ready to copy or save.</p>
+      <dl class="limits"><div><dt>30</dt><dd>items in a share</dd></div><div><dt>10 MB</dt><dd>of files</dd></div><div><dt>7 days</dt><dd>at most, then gone</dd></div></dl>
+    </div>
+    <figure>
+      <figcaption><span>Example of an opened share</span><code>7KMPA-X4T9R</code></figcaption>
+      <ul>
+        <li><small>Text</small><p>Meeting moved to 4:30. See you at gate B.</p></li>
+        <li><small>Link</small><p>https://example.com/directions</p></li>
+        <li><small>Code</small><pre>npm run build &amp;&amp; npm start</pre></li>
+        <li><small>File</small><p>boarding-notes.pdf, 184 KB</p></li>
+      </ul>
+    </figure>
   </div>
-  <figure>
-    <figcaption><span>Example of an opened share</span><code>7KMPA-X4T9R</code></figcaption>
-    <ul>
-      <li><small>Text</small><p>Meeting moved to 4:30. See you at gate B.</p></li>
-      <li><small>Link</small><p>https://example.com/directions</p></li>
-      <li><small>File</small><p>boarding-notes.pdf, 184 KB</p></li>
-    </ul>
-  </figure>
 </section>
 
 <section id="how" class="wrap block">
   <h2>How it works</h2>
   <ol class="steps">
-    <li><h3>Add your content</h3><p>Type or paste text, links and code, or drop in files. One share holds up to 30 items.</p></li>
-    <li><h3>Get your code</h3><p>Choose when it deletes itself, then create the share. Send the code, the link or the QR code.</p></li>
-    <li><h3>Open it anywhere</h3><p>The other person enters the code. They copy the text, save the files or download everything as a ZIP.</p></li>
+    <li><h3>Add your content</h3><p>Type or paste text, links and code, or drop in files.</p></li>
+    <li><h3>Get your code</h3><p>Choose when it deletes itself, then send the code, the link or the QR code.</p></li>
+    <li><h3>Open it anywhere</h3><p>The other person enters the code, copies the text and saves the files.</p></li>
   </ol>
 </section>
 
 <section id="types" class="wrap block">
-  <h2>Features</h2>
-  <dl class="features">
-    <div><dt>Text, links and code</dt><dd>Recognised as you type, and you can change the label. Code keeps its indentation and gets line numbers.</dd></div>
-    <div><dt>Any file</dt><dd>Images, audio, video and text preview in the page. PDFs open in your browser. Up to 10 MB per share.</dd></div>
-    <div><dt>You decide how long</dt><dd>10 minutes to 7 days, open once only, or an open limit. Add a password, or revoke a share early.</dd></div>
-    <div><dt>A library in your browser</dt><dd>Keep notes and recent text with search, pins and collections. <a href="#library-tab" data-open="library">Open the library</a> or see the <button type="button" class="linkish" id="helpLink">keyboard shortcuts</button>.</dd></div>
+  <h2>What you can send</h2>
+  <dl class="kindlist">
+    <div><dt>Text</dt><dd>Notes, numbers, addresses. One press to copy.</dd></div>
+    <div><dt>Links</dt><dd>Recognised as you paste, ready to open.</dd></div>
+    <div><dt>Code</dt><dd>Indentation kept, lines numbered.</dd></div>
+    <div><dt>Images</dt><dd>Paste a screenshot. It previews on the other side.</dd></div>
+    <div><dt>Audio and video</dt><dd>Play them in the page.</dd></div>
+    <div><dt>Any other file</dt><dd>Download one at a time, or all as a ZIP.</dd></div>
   </dl>
+  <p class="more">Keep notes and recent text with search, pins and collections. <a href="#library-tab" data-open="library">Open the library</a>, see the <button type="button" class="linkish" id="helpLink">keyboard shortcuts</button>, or read <a href="/features">every feature</a>.</p>
   <ul id="recentLocal" class="recent" aria-label="Recently used in this browser" hidden></ul>
 </section>
 
@@ -231,7 +229,7 @@
 </section>
 </main>
 
-<footer class="wrap"><p>Claimcode. Shares delete themselves.</p><p><a href="/#how">How it works</a><a href="/about">About</a><a href="/#faq">FAQ</a><a href="/privacy">Privacy</a><a href="/terms">Terms</a></p></footer>
+<footer class="site"><div class="wrap"><p class="lead">Copy here.<br>Paste anywhere.</p><div><h2>Use</h2><a href="/#workspace">Send or receive</a><a href="/features">Features</a><a href="/help">Help</a></div><div><h2>Project</h2><a href="/about">About</a><a href="/settings">Settings</a><a href="/#faq">FAQ</a></div><div><h2>Legal</h2><a href="/privacy">Privacy</a><a href="/terms">Terms</a></div></div></footer>
 
 <div id="overlay" class="overlay" hidden><p>Drop to add files</p></div>
 <p id="msg" class="toast" role="status"></p>
@@ -274,5 +272,6 @@
 <script src="/app.js"></script>
 <script src="/library.js"></script>
 <script src="/commands.js"></script>
+<script src="/nav.js"></script>
 </body>
 </html>

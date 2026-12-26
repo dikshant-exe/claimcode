@@ -4,14 +4,20 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Privacy · Claimcode</title>
+<meta name="description" content="Privacy">
 <link rel="icon" href="/favicon.svg" type="image/svg+xml">
 <link rel="stylesheet" href="/style.css">
 <script src="/theme.js"></script>
 </head>
-<body>
-<header class="top"><a class="brand" href="/"><img src="/favicon.svg" alt="" width="30" height="30">Claimcode</a><nav aria-label="Site"><a href="/#how">How it works</a><a href="/about">About</a><a href="/#faq">FAQ</a><a href="/privacy">Privacy</a></nav></header>
-<main class="wrap doc">
-<h1>Privacy</h1>
+<body class="sub">
+<a class="skip" href="#main">Skip to content</a>
+<header class="top">
+  <a class="brand" href="/"><img src="/favicon.svg" alt="" width="32" height="32">Claimcode</a>
+  <nav class="pill" aria-label="Site"><i aria-hidden="true"></i><a href="/">Home</a><a href="/features">Features</a><a href="/about">About</a></nav>
+  <div class="tools"><button type="button" id="theme" class="btn">Dark theme</button></div>
+</header>
+<main id="main"><div class="banner"><div class="wrap"><h1>Privacy</h1><p>What is kept, where and for how long.</p></div></div><div class="wrap doc">
+
 <p class="muted">Draft. The operator of a public copy must review this and add their name and contact before launch.</p>
 <h2>What the server stores</h2>
 <p>When you create a share, the server keeps its text and files, its expiry time, an optional password hash, a hash of the key that lets you revoke it, and any open limit. It keeps a hash of the network address the share came from, to enforce storage limits. Rate limit counters are stored under hashed keys.</p>
@@ -24,7 +30,8 @@
 <h2>Security limits</h2>
 <p>Shares are not end-to-end encrypted: whoever runs the server can read them. Files are not scanned for malware.</p>
 <p><a class="btn primary" href="/">Back to Claimcode</a></p>
-</main>
-<footer class="wrap"><p>Claimcode. Shares delete themselves.</p><p><a href="/#how">How it works</a><a href="/about">About</a><a href="/#faq">FAQ</a><a href="/privacy">Privacy</a><a href="/terms">Terms</a></p></footer>
+</div></main>
+<footer class="site"><div class="wrap"><p class="lead">Copy here.<br>Paste anywhere.</p><div><h2>Use</h2><a href="/#workspace">Send or receive</a><a href="/features">Features</a><a href="/help">Help</a></div><div><h2>Project</h2><a href="/about">About</a><a href="/settings">Settings</a><a href="/#faq">FAQ</a></div><div><h2>Legal</h2><a href="/privacy">Privacy</a><a href="/terms">Terms</a></div></div></footer>
+<script src="/nav.js"></script>
 </body>
 </html>
