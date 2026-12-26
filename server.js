@@ -52,7 +52,10 @@ function createApp({db:file=':memory:',now=Date.now,trustProxy=false,quota=500e6
     req.on('data',d=>{n+=d.length;if(n>limit)fail(413);else c.push(d)});
     req.on('end',()=>{clearTimeout(t);try{ok(JSON.parse(Buffer.concat(c).toString()))}catch{no(400)}});
     req.on('error',()=>fail(400));req.on('close',()=>{if(!req.complete)fail(400)})});
-  const busy=(res,msg)=>{res.setHeader('Retry-After','10');res.setHeader('Connection','close');send(res,503,{error:msg})};
+  // The rest of a refused upload is read and thrown away before answering: closing on a sender mid-body
+  // resets the connection, and they never learn why. Nothing is kept, and requestTimeout bounds the wait.
+  const busy=(res,msg)=>{const answer=()=>{if(res.destroyed)return;res.setHeader('Retry-After','10');send(res,503,{error:msg})};
+    if(res.req.complete)return answer();res.req.once('end',answer);res.req.resume()};
   const files=Object.fromEntries([['index.html','text/html; charset=utf-8'],['app.js','text/javascript'],['theme.js','text/javascript'],['zip.js','text/javascript'],['detect.js','text/javascript'],['library.js','text/javascript'],['commands.js','text/javascript'],['vendor/qrcode.js','text/javascript'],['style.css','text/css'],['favicon.svg','image/svg+xml'],['sw.js','text/javascript'],['manifest.webmanifest','application/manifest+json'],['icon-192.png','image/png'],['icon-512.png','image/png'],['icon-maskable.png','image/png'],['og.png','image/png'],['about.html','text/html; charset=utf-8'],['privacy.html','text/html; charset=utf-8'],['terms.html','text/html; charset=utf-8'],['features.html','text/html; charset=utf-8'],['help.html','text/html; charset=utf-8'],['settings.html','text/html; charset=utf-8'],['offline.html','text/html; charset=utf-8'],['nav.js','text/javascript'],['settings.js','text/javascript'],['fonts/instrument.woff2','font/woff2'],['fonts/martian.woff2','font/woff2']].map(([f,t])=>['/'+(f==='index.html'?'':f.replace(/\.html$/,'')),[f,t]]));
   // Canonical address, social image and sitemap need the public origin, which only the operator knows.
   const origin=publicUrl&&new URL(publicUrl).origin;

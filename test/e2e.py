@@ -425,3 +425,26 @@ with sync_playwright() as p:
     assert not errors, errors
     print(f'E2E REGRESSIONS PASS ({BROWSER})')
     browser.close()
+# The pages added with the current design: reachable from the home page, accessible in both themes, narrow screens.
+with sync_playwright() as p:
+    browser = getattr(p, BROWSER).launch(); errors = []
+    for scheme in ('light', 'dark'):
+        c = browser.new_context(color_scheme=scheme, ignore_https_errors=True, service_workers='block', reduced_motion='reduce', viewport={'width': 320, 'height': 700})
+        g = c.new_page(); g.on('pageerror', lambda e: errors.append(str(e)))
+        for path in ('/', '/features', '/about', '/help', '/settings', '/privacy', '/terms', '/offline'):
+            g.goto(U + path); expect(g.locator('h1')).to_be_visible()
+            assert g.evaluate('document.documentElement.scrollWidth <= innerWidth'), ('overflow', scheme, path)
+            if AXE:
+                g.evaluate(AXE)
+                bad = g.evaluate('axe.run().then(r => r.violations.map(v => v.id + " " + v.nodes.map(n => n.target.join()).join(";")))')
+                assert not bad, (scheme, path, bad)
+        c.close()
+    c = browser.new_context(ignore_https_errors=True, service_workers='block'); g = c.new_page(); g.on('pageerror', lambda e: errors.append(str(e)))
+    g.goto(U + '/'); g.click('nav.pill >> text=Features'); expect(g.locator('h1')).to_have_text('Features')
+    g.click('nav.pill >> text=About'); expect(g.locator('h1')).to_contain_text('About'); g.click('nav.pill >> text=Home'); expect(g.locator('#make')).to_be_visible()
+    g.goto(U + '/settings'); g.check('input[value=dark]'); g.uncheck('#single'); g.goto(U + '/')
+    assert g.evaluate('document.documentElement.dataset.theme') == 'dark', 'theme not kept'
+    g.locator('body').press('r'); expect(g.locator('#receive')).to_be_hidden()
+    assert not errors, errors
+    print(f'E2E PAGES PASS ({BROWSER})')
+    browser.close()

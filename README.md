@@ -6,6 +6,7 @@ Move text, links, code and files between devices with a short code or QR. No acc
 - Open with the code on any device; copy, preview, download one or all as ZIP.
 - A browser-only library with search, pins, favorites, collections and a saved draft.
 - Command menu, keyboard shortcuts, light and dark themes, installable.
+- Pages for features, help and settings, including deleting everything kept in the browser.
 
 ## Run
 

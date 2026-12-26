@@ -1,6 +1,6 @@
 # Master specification audit
 
-Updated 2026-12-25 against the owner's master specification (29 sections; the file itself is not in the repository). This replaces the initial source-only audit (commit c8f1d37). **The product is not complete: it is not deployed, and the storage architecture differs from the specification.**
+Updated 2026-12-26 against the owner's master specification (29 sections; the file itself is not in the repository). This replaces the initial source-only audit (commit c8f1d37). **The product is not complete: it is not deployed, and the storage architecture differs from the specification.**
 
 Status: **Done** = implemented and covered by an automated test or a stated check. **Partial**, **Not done**, **Blocked** (needs the owner or outside infrastructure).
 
@@ -9,7 +9,7 @@ Status: **Done** = implemented and covered by an automated test or a stated chec
 | 1 | Code-based sharing, no pairing or account, sender may leave | Done locally | e2e scenarios close the sender before opening. Never run across real networks or countries |
 | 2 | Priority order | Done | P0/P1 built before library and files |
 | 3 | Research and skills | Partial | Reference site read; Taste skill followed for design. No testing skill exists in the environment used, so standard practice was applied. Competitor research was shallow |
-| 4 | Brand and design | Partial | Green-stage landing page from the owner's references (docs/DESIGN.md), light and dark, new app icons and social image. Awaiting the owner's review. Name conflict: web search only, no trademark or domain check |
+| 4 | Brand and design | Done, frozen | docs/DESIGN.md. Name conflict: web search only, no trademark or domain check |
 | 5 | Homepage | Done | Composer and retrieval first; how it works, types, privacy, FAQ, recent local clips, shortcuts |
 | 6 | Content types and composer | Partial | Types detected and overridable, code editor, reorder, preview, clear, paste, drop. No formatted (rich) text |
 | 6 | Local history | Done | IndexedDB library: search, filters, pin, favorite, delete, restore, date groups, clear, saved, collections, export. e2e "library" block |
@@ -26,13 +26,13 @@ Status: **Done** = implemented and covered by an automated test or a stated chec
 | 17 | Accessibility | Partial | axe and keyboard tests pass. No screen reader session, so WCAG 2.2 AA is not claimed |
 | 18 | SEO | Done, needs PUBLIC_URL | Titles, descriptions, canonical, Open Graph, sitemap, robots, structured data |
 | 19 | Testing | Partial | Numbered scenarios 1-20 covered across e2e and API tests. A locked database is tested; no object storage exists to fail. Visual review was by screenshot, by the author only |
-| 20 | Performance and reliability | Partial | A lost upload reply is retried once without creating a second share. Earlier lab figures predate the current design and are not restated. INP and memory not measured. No streaming or chunked upload |
+| 20 | Performance and reliability | Partial | Lab load and memory figures in docs/ARCHITECTURE.md. A lost upload reply is retried once without a second share. INP not measured. No streaming or chunked upload, by decision |
 | 21 | PWA | Done | Manifest, icons, offline shell (offline reload tested in Chromium only). Install not tried on a device |
 | 22 | Documentation | Done | README, docs/, CONTRIBUTING, .env.example, privacy and terms drafts. No project licence or security contact |
 | 23 | GitHub | Partial | CI on three engines, type check, CodeQL, Dependabot for actions. No separate lint tool. Work is on `beta`; `main` is untouched |
 | 24 | Deployment | **Blocked** | Needs a server, domain and approval. deploy/ is untested on a real host |
 | 25 | Phases | Partial | Followed up to documentation; release not reached |
-| 26 | Design review | Partial | Author's screenshot passes only; owner's judgement pending |
+| 26 | Design review | Frozen | Owner asked for no further design work |
 | 27 | Engineering rules | Done | No placeholders or force pushes |
 | 28 | Acceptance | **Not met** | Deployment is not verified; cross-network retrieval unproven |
 | 29 | Final report | Not yet | Due when 28 is met |

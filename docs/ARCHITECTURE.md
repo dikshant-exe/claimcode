@@ -32,3 +32,15 @@ File bytes are base64 inside `shares.items`. `secure_delete` and full auto-vacuu
 1. Created: 10 characters from a 31-symbol alphabet (about 49 bits), from `crypto.randomInt`. Only its hash is stored.
 2. Opened: any number of times until expiry (10 minutes, 1 hour, 1 day or 7 days).
 3. Ended by the first of: expiry, the sender revoking it, a single-open share being opened, or an open limit reaching zero.
+
+## Memory
+Measured on Linux with Node 22: about 45 MB idle; about 260 MB at the peak of repeated 10 MB uploads; about 575 MB with many 10 MB downloads at once. Give the process at least 1 GB, or lower `maxUploads` and `maxDownloads`.
+
+## Considered and not built
+| Item | Decision |
+|---|---|
+| Rich text | Plain text only. Rendering another person's markup adds an injection risk and a sanitiser dependency |
+| Right-click menus | Every action is already a visible button; replacing the browser's menu gets in the way of copy and paste |
+| Chunked, resumable uploads | Not worth it at a 10 MB cap. Needed if the cap is raised |
+| PostgreSQL | Only needed to run several instances |
+| Separate file storage | Only needed for files much larger than 10 MB. Needs an account and has running costs |

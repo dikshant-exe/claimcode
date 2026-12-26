@@ -35,3 +35,6 @@ test('a locked database gives a plain error, leaks nothing and recovers',async t
   const lock=new DatabaseSync(file);lock.exec('BEGIN EXCLUSIVE');const r=await post(p,'shares',share());
   assert.equal(r.status,500);assert.equal(r.error,'Server error.');assert.equal(r.code,undefined);
   lock.exec('ROLLBACK');lock.close();assert.equal((await post(p,'shares',share())).status,201)});
+test('a refused upload is answered only once it has arrived, so the sender hears why',async t=>{const port=await start(t,{maxUploads:1});const held=stall(port,'7.0.0.1');await wait(100);
+  const second=stall(port,'7.0.0.2');let early=null;second.status.then(x=>early=x);await wait(150);assert.equal(early,null);
+  second.q.end(' '.repeat(999));assert.equal(await second.status,503);held.q.destroy()});
