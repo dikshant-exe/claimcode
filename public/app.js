@@ -14,7 +14,7 @@ const store = (key, value) => {
   } catch { return null; }
 };
 
-const MAX_ITEMS = 30, MAX_FILES = 10e6, MAX_TEXT = 200000, MAX_BODY = 14e6, HISTORY = 30;
+const MAX_ITEMS = 30, MAX_FILES = 10e6, MAX_TEXT = 200000, MAX_BODY = 14e6, HISTORY = 100;
 const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
 const bytesLabel = n => n < 1000 ? `${n} B` : n < 1e6 ? `${Math.round(n / 1000)} KB` : `${(n / 1e6).toFixed(1)} MB`;
 const pretty = code => code.slice(0, 5) + '-' + code.slice(5);
@@ -344,12 +344,16 @@ const requestKey = request => {
 };
 let creating = false;
 async function create() {
-  if (creating) return;
+  // While the finished share is on screen its items are still in the composer: never send them twice.
+  if (creating || !$('#ticket').hidden) return;
   creating = true;
   const make = $('#make'), error = $('#sendError');
   error.textContent = '';
   make.disabled = true;
   make.textContent = 'Creating…';
+  // Anything changed during the upload would not be in the share and would be cleared after it.
+  const lock = on => { $('.content').inert = on; $('#options').inert = on; };
+  lock(true);
   let cancelled = false;
   $('#cancel').onclick = () => { cancelled = true; upload?.abort(); };
   let failed = false;
@@ -386,10 +390,14 @@ async function create() {
     remember(share);
     // Shared text shows up as recent in the library. One-time and password shares are left out on purpose.
     if (!options.once && !options.password) for (const t of texts) Library.add(t.text, t.as, false).catch(() => {});
+    // The sent items stay on the page behind the ticket, but they are no longer a draft.
+    draftTouched = false;
+    clearTimeout(draftTimer);
     Library.draft.set([]).catch(() => {});
     showTicket(share, true);
   } catch (e) { error.textContent = e.message; failed = !cancelled; }
   $('#progress').hidden = true;
+  lock(false);
   make.disabled = false;
   make.textContent = failed && draftItems().length ? 'Try again' : 'Create share';
   creating = false;
@@ -539,8 +547,13 @@ async function refreshStatus() {
   const live = history_().filter(s => !ended(s));
   if (!live.length) return;
   try {
-    const d = await api('/api/status', { shares: live.map(s => ({ code: s.code, owner: s.owner })) });
-    const gone = new Set(live.filter((_, i) => d.active[i] === false).map(s => s.code));
+    const gone = new Set();
+    // The server answers for 30 at a time.
+    for (let at = 0; at < live.length; at += 30) {
+      const some = live.slice(at, at + 30);
+      const d = await api('/api/status', { shares: some.map(s => ({ code: s.code, owner: s.owner })) });
+      some.forEach((s, i) => { if (d.active[i] === false) gone.add(s.code); });
+    }
     if (gone.size) save(history_().map(s => gone.has(s.code) && !s.ended ? { ...s, ended: 'gone' } : s));
   } catch { /* offline or rate limited: keep what we know */ }
 }

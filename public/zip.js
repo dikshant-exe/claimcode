@@ -11,7 +11,9 @@ function crc32(bytes) {
 /** Keeps every name usable and unique, ignoring case. */
 function uniqueNames(names) {
   const seen = new Set();
-  return names.map(name => {
+  return names.map(given => {
+    // Windows cannot create these characters, or a name ending in a dot or space.
+    const name = given.replace(/[<>:"|?*]/g, '_').replace(/[. ]+$/, '') || 'file';
     const dot = name.lastIndexOf('.');
     const stem = dot > 0 ? name.slice(0, dot) : name, ext = dot > 0 ? name.slice(dot) : '';
     let next = name;

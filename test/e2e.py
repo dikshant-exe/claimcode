@@ -398,3 +398,30 @@ with sync_playwright() as p:
     assert not errors, errors
     print(f'E2E SHARING BOX PASS ({BROWSER})')
     browser.close()
+# Regressions found in the release audit.
+with sync_playwright() as p:
+    browser = getattr(p, BROWSER).launch(); errors = []
+    c = browser.new_context(ignore_https_errors=True, service_workers='block'); g = c.new_page(); g.on('pageerror', lambda e: errors.append(str(e)))
+    made = []; g.on('request', lambda r: made.append(r.url) if r.url.endswith('/api/shares') else None)
+    g.goto(U + '/'); g.fill('#items textarea', 'only once, please'); g.check('#once'); g.click('#make'); expect(g.locator('#ticket output')).to_be_visible()
+    # The command menu must not send the finished share a second time.
+    g.keyboard.press('Control+k'); g.fill('#commandSearch', 'Create share'); g.keyboard.press('Enter'); g.wait_for_timeout(600)
+    assert len(made) == 1, ('shares created', len(made))
+    # What was sent must not come back as a draft after a reload.
+    g.reload(); g.wait_for_timeout(600); expect(g.locator('#items textarea')).to_have_value('')
+    # Nothing can be edited while it is uploading, so nothing typed then is thrown away.
+    held = []
+    g.route('**/api/shares', lambda route: held.append(route))
+    g.fill('#items textarea', 'slow upload'); g.click('#make'); g.wait_for_timeout(300)
+    assert g.evaluate("document.querySelector('.content').inert && document.querySelector('#options').inert"), 'composer stays editable during upload'
+    held[0].continue_(); expect(g.locator('#ticket output')).to_be_visible(); g.unroute('**/api/shares')
+    assert not g.evaluate("document.querySelector('.content').inert"), 'composer stays locked'
+    # Deleting this browser's data works while another tab is open.
+    other = c.new_page(); other.goto(U + '/settings'); other.click('#wipe'); other.click('#sure button[value=yes]'); expect(other.locator('#done')).to_have_text('Deleted.')
+    # An active share keeps its revoke key even after many newer ones.
+    g.evaluate("localStorage.recent = JSON.stringify(Array.from({length: 45}, (_, i) => ({code: 'AAAAA' + String(10000 + i), owner: 'x', expires: Date.now() + 1e6, created: Date.now(), summary: '1 text'})))")
+    g.reload(); g.click('#clearAll'); g.fill('#items textarea', 'one more'); g.click('#make'); expect(g.locator('#ticket output')).to_be_visible()
+    assert g.evaluate("JSON.parse(localStorage.recent).length") == 46
+    assert not errors, errors
+    print(f'E2E REGRESSIONS PASS ({BROWSER})')
+    browser.close()

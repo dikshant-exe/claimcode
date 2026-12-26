@@ -7,7 +7,12 @@ const Library = (() => {
     try {
       const request = indexedDB.open('claimcode', 1);
       request.onupgradeneeded = () => { request.result.createObjectStore('clips', { keyPath: 'id' }); request.result.createObjectStore('draft', { keyPath: 'id' }); };
-      request.onsuccess = () => { db = request.result; done(true); };
+      request.onsuccess = () => {
+        db = request.result;
+        // Another tab is deleting the data: let go so it can finish.
+        db.onversionchange = () => { db.close(); db = null; persistent = false; };
+        done(true);
+      };
       request.onerror = () => done(persistent = false);
     } catch { done(persistent = false); }
   });

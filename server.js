@@ -92,11 +92,13 @@ function createApp({db:file=':memory:',now=Date.now,trustProxy=false,quota=500e6
       for(const[k0,v]of replies){if(v.until>now()&&replies.size<=1000)break;replies.delete(k0)}
       if(again&&replies.has(again))return send(res,201,replies.get(again).out);
       if(bump('c'+ip,600000)>20)return send(res,429,{error:'Too many shares. Try again later.'});
+      // A wrong type must not silently create a share with less protection than was asked for.
+      if((b.password!=null&&typeof b.password!=='string')||(b.once!=null&&typeof b.once!=='boolean'))return send(res,400,{error:'Invalid request.'});
       const items=b.items;let size=0;
       if(!Array.isArray(items)||!items.length||items.length>30)return send(res,400,{error:'Add 1 to 30 items.'});
       if(items.some(i=>i?.kind==='text'&&str(i.text).length>200000))return send(res,413,{error:'Each text item is limited to 200,000 characters.'});
       const clean=items.map(i=>{if(i?.kind==='text'&&typeof i.text==='string'&&i.text)return{kind:'text',text:i.text,...(TYPES.includes(i.as)?{as:i.as}:{})};
-        if(i?.kind==='file'&&typeof i.data==='string'&&/^[A-Za-z0-9+/]*={0,2}$/.test(i.data)){size+=Buffer.byteLength(i.data,'base64');return{kind:'file',name:(str(i.name)||'file').replace(/[\/\\\x00-\x1f\x7f\u200e\u200f\u202a-\u202e\u2066-\u2069]/g,'_').replace(/^[._]*_|^\.+/,'_').slice(0,120),type:str(i.type).slice(0,80),data:i.data}}
+        if(i?.kind==='file'&&typeof i.data==='string'&&/^[A-Za-z0-9+/]*={0,2}$/.test(i.data)&&i.data.replace(/=+$/,'').length%4!==1){size+=Buffer.byteLength(i.data,'base64');return{kind:'file',name:Array.from(str(i.name)||'file').slice(0,120).join('').replace(/[\/\\\x00-\x1f\x7f\u200e\u200f\u202a-\u202e\u2066-\u2069]/g,'_').replace(/^[._]*_|^\.+/,'_'),type:str(i.type).slice(0,80),data:i.data}}
         throw 400});
       if(size>MAXFILES)return send(res,413,{error:'Files are limited to 10 MB in total.'});
       const json=JSON.stringify(clean);
@@ -127,7 +129,11 @@ function createApp({db:file=':memory:',now=Date.now,trustProxy=false,quota=500e6
       for(const candidate of codeIds(c,key)){r=found.get(candidate,now());if(r){id=candidate;break}}
       if(!r){bump('r'+ip,60000);return send(res,404,{error:'No clipboard found. Check the code; it may have expired.'})}
       if(r.pw&&used_('p'+id)>=20)return send(res,429,{error:'Too many password attempts. Try again in 15 minutes.'});
+      // Failed guesses are limited above. Right ones also cost a slow hash, so every attempt is limited.
+      if(r.pw&&b.password&&bump('h'+ip,60000)>30)return send(res,429,{error:'Too many requests. Wait a minute.'});
       if(r.pw&&!(typeof b.password==='string'&&crypto.timingSafeEqual(hashPw(b.password.slice(0,100),r.salt),r.pw))){if(b.password){bump('r'+ip,60000);bump('p'+id,900000)}return send(res,401,{error:'Enter the correct password.',password:true})}
+      // A receiver who has already left must not use up a one-time share or hold a download slot.
+      if(res.destroyed)return;
       const mine=fetching.get(ip)||0;
       if(downloads>=maxDownloads||mine>=addrDownloads)return busy(res,'The server is busy. Try again shortly.');
       // Decrypted before anything is deleted, so a damaged row cannot use up a one-time share.
@@ -153,12 +159,14 @@ function createApp({db:file=':memory:',now=Date.now,trustProxy=false,quota=500e6
       return send(res,200,{active:b.shares.map(x=>codeIds(norm(x?.code),key).some(id=>!!find.get(id,sha(str(x?.owner)),now())))});
     }
     if(req.url==='/api/revoke'){
+      if(bump('v'+ip,60000)>60)return send(res,429,{error:'Too many requests. Wait a minute.'});
       let n=0;
       for(const id of codeIds(norm(b.code),key))if(db.prepare('DELETE FROM shares WHERE id=? AND owner=?').run(id,sha(str(b.owner))).changes){db.prepare('DELETE FROM views WHERE id=?').run(id);n++}
       return send(res,n?200:404,n?{ok:true}:{error:'Share not found.'});
     }
     send(res,404,{error:'Not found'});
-  }catch(e){const s=typeof e==='number'?e:500;if(res.destroyed)return;if(s===408||s===413)res.setHeader('Connection','close');if(s===500)console.error(e.message);send(res,s,{error:s===413?'Too large.':s===400?'Invalid request.':s===408?'Upload took too long.':'Server error.'})}});
+  }catch(e){const s=typeof e==='number'?e:500;if(res.destroyed)return;if(s===408||s===413)res.setHeader('Connection','close');// A parse error quotes what it was reading, which could be someone's content.
+    if(s===500)console.error(e instanceof SyntaxError?'SyntaxError: a stored share could not be read':e.message);send(res,s,{error:s===413?'Too large.':s===400?'Invalid request.':s===408?'Upload took too long.':'Server error.'})}});
   server.requestTimeout=60000;server.headersTimeout=15000;server.maxConnections=200;
   server.on('close',()=>{clearInterval(timer);db.close()});
   return server;
