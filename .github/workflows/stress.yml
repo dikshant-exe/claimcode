@@ -13,16 +13,15 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          # Control: Firefox as shipped, against the real headers. Expected to lose some navigations.
-          - {name: firefox-default, browser: firefox, loads: '300'}
-          # The same, with the setting the browser tests use.
-          - {name: firefox-pref-a, browser: firefox, ff_pref: '1', loads: '2000'}
-          - {name: firefox-pref-b, browser: firefox, ff_pref: '1', loads: '2000'}
-          - {name: firefox-pref-trace, browser: firefox, ff_pref: '1', trace: '1', loads: '1000'}
-          # The phone-sized context in which WebKit once timed out.
-          - {name: webkit-touch-a, browser: webkit, touch: '1', loads: '2000'}
-          - {name: webkit-touch-b, browser: webkit, touch: '1', trace: '1', loads: '1000'}
-          - {name: chromium-touch, browser: chromium, touch: '1', loads: '1000'}
+          # WebKit lost one navigation in 2000. These look for it again with server-side evidence.
+          - {name: webkit-touch-1, browser: webkit, touch: '1', loads: '3000'}
+          - {name: webkit-touch-2, browser: webkit, touch: '1', loads: '3000'}
+          - {name: webkit-touch-3, browser: webkit, touch: '1', loads: '3000'}
+          - {name: webkit-touch-4, browser: webkit, touch: '1', loads: '3000'}
+          - {name: webkit-desktop-1, browser: webkit, loads: '3000'}
+          - {name: webkit-desktop-2, browser: webkit, loads: '3000'}
+          - {name: webkit-no-coop-1, browser: webkit, touch: '1', no_coop: '1', loads: '3000'}
+          - {name: webkit-no-coop-2, browser: webkit, touch: '1', no_coop: '1', loads: '3000'}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
