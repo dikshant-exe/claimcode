@@ -5,7 +5,7 @@ import ssl, urllib.request
 import io, json, os, re, shutil, subprocess, wave, zipfile
 import zxingcpp
 from PIL import Image
-from playwright.sync_api import sync_playwright, expect, TimeoutError as PlaywrightTimeout
+from playwright.sync_api import sync_playwright, expect
 
 U = os.environ.get('BASE_URL', 'http://localhost:3000')
 AXE = 'node_modules/axe-core/axe.min.js'
@@ -18,11 +18,16 @@ with wave.open(wav, 'wb') as w: w.setnchannels(1); w.setsampwidth(2); w.setframe
 WAV = wav.getvalue()
 def f(name, data, mime='text/plain'): return {'name': name, 'mimeType': mime, 'buffer': data}
 
+# Automated Firefox can lose a navigation that moves to a new process because of Cross-Origin-Opener-Policy: the
+# page loads, but Playwright is never told (test/stress measures it). This stops the move in the test browser only.
+# The server still sends the header, and test/ui-api.test.js checks that it does.
+LAUNCH = {'firefox_user_prefs': {'browser.tabs.remote.useCrossOriginOpenerPolicy': False}} if BROWSER == 'firefox' else {}
+
 # Only Chromium lets a test read the clipboard back.
 CLIPBOARD = BROWSER == 'chromium' and U.startswith('http://localhost')
 
 with sync_playwright() as p:
-    browser = getattr(p, BROWSER).launch(); errors = []
+    browser = getattr(p, BROWSER).launch(**LAUNCH); errors = []
     def context(w=1280, scheme='light', **kw):
         c = browser.new_context(viewport={'width': w, 'height': 900}, color_scheme=scheme, accept_downloads=True, ignore_https_errors=True, service_workers='block', **kw)
         if CLIPBOARD: c.grant_permissions(['clipboard-read', 'clipboard-write'], origin=U)
@@ -30,12 +35,7 @@ with sync_playwright() as p:
     def open_page(c, path=''):
         g = c.new_page(); g.on('pageerror', lambda e: errors.append(str(e)))
         g.on('dialog', lambda d: d.accept())
-        try: g.goto(U + '/' + path)
-        except PlaywrightTimeout:
-            # Automated Firefox sometimes loses a navigation to a page sending Cross-Origin-Opener-Policy
-            # (Mozilla bug 1706353). One retry, reported so it stays visible. Other browsers must not need it.
-            if BROWSER != 'firefox': raise
-            print('RETRY: page load timed out once', flush=True); g.goto(U + '/' + path)
+        g.goto(U + '/' + path)
         return g
     def axe(g, what):
         if not AXE: return
@@ -238,7 +238,7 @@ with sync_playwright() as p:
     browser.close()
 # Library, draft, command menu and shortcuts, in a fresh browser session.
 with sync_playwright() as p:
-    browser = getattr(p, BROWSER).launch(); errors = []
+    browser = getattr(p, BROWSER).launch(**LAUNCH); errors = []
     c = browser.new_context(viewport={'width': 1280, 'height': 900}, ignore_https_errors=True, accept_downloads=True)
     if CLIPBOARD: c.grant_permissions(['clipboard-read', 'clipboard-write'], origin=U)
     g = c.new_page(); g.on('pageerror', lambda e: errors.append(str(e))); g.goto(U + '/')
@@ -318,7 +318,7 @@ with sync_playwright() as p:
     browser.close()
 # The specification's numbered scenarios 1 to 10: one item of each type, sent in one browser and opened in another.
 with sync_playwright() as p:
-    browser = getattr(p, BROWSER).launch(); errors = []
+    browser = getattr(p, BROWSER).launch(**LAUNCH); errors = []
     def fresh():
         g = browser.new_context(ignore_https_errors=True, accept_downloads=True, service_workers='block').new_page()
         g.on('pageerror', lambda e: errors.append(str(e)))
@@ -359,7 +359,7 @@ with sync_playwright() as p:
     browser.close()
 # The sharing box: add buttons, a wrong code, recent shares, safe retry, library sorting and the phone layout.
 with sync_playwright() as p:
-    browser = getattr(p, BROWSER).launch(); errors = []
+    browser = getattr(p, BROWSER).launch(**LAUNCH); errors = []
     g = browser.new_context(ignore_https_errors=True, viewport={'width': 390, 'height': 760}, service_workers='block').new_page()
     g.on('pageerror', lambda e: errors.append(str(e))); g.goto(U + '/')
     dock = lambda: g.evaluate("getComputedStyle(document.querySelector('.go')).position")
@@ -403,7 +403,7 @@ with sync_playwright() as p:
     browser.close()
 # Regressions found in the release audit.
 with sync_playwright() as p:
-    browser = getattr(p, BROWSER).launch(); errors = []
+    browser = getattr(p, BROWSER).launch(**LAUNCH); errors = []
     c = browser.new_context(ignore_https_errors=True, service_workers='block'); g = c.new_page(); g.on('pageerror', lambda e: errors.append(str(e)))
     made = []; g.on('request', lambda r: made.append(r.url) if r.url.endswith('/api/shares') else None)
     g.goto(U + '/'); g.fill('#items textarea', 'only once, please'); g.check('#once'); g.click('#make'); expect(g.locator('#ticket output')).to_be_visible()
@@ -430,7 +430,7 @@ with sync_playwright() as p:
     browser.close()
 # The pages added with the current design: reachable from the home page, accessible in both themes, narrow screens.
 with sync_playwright() as p:
-    browser = getattr(p, BROWSER).launch(); errors = []
+    browser = getattr(p, BROWSER).launch(**LAUNCH); errors = []
     for scheme in ('light', 'dark'):
         c = browser.new_context(color_scheme=scheme, ignore_https_errors=True, service_workers='block', reduced_motion='reduce', viewport={'width': 320, 'height': 700})
         g = c.new_page(); g.on('pageerror', lambda e: errors.append(str(e)))
