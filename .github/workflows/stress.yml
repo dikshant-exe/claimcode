@@ -12,9 +12,17 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        browser: [chromium, firefox, webkit]
-        no_coop: ['0', '1']
-        trace: ['0', '1']
+        include:
+          # Control: Firefox as shipped, against the real headers. Expected to lose some navigations.
+          - {name: firefox-default, browser: firefox, loads: '300'}
+          # The same, with the setting the browser tests use.
+          - {name: firefox-pref-a, browser: firefox, ff_pref: '1', loads: '2000'}
+          - {name: firefox-pref-b, browser: firefox, ff_pref: '1', loads: '2000'}
+          - {name: firefox-pref-trace, browser: firefox, ff_pref: '1', trace: '1', loads: '1000'}
+          # The phone-sized context in which WebKit once timed out.
+          - {name: webkit-touch-a, browser: webkit, touch: '1', loads: '2000'}
+          - {name: webkit-touch-b, browser: webkit, touch: '1', trace: '1', loads: '1000'}
+          - {name: chromium-touch, browser: chromium, touch: '1', loads: '1000'}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -23,12 +31,13 @@ jobs:
       - run: node test/stress/serve.js > server.log 2>&1 & sleep 2; python test/stress/load.py
         env:
           BROWSER_NAME: ${{ matrix.browser }}
-          NO_COOP: ${{ matrix.no_coop }}
+          FF_PREF: ${{ matrix.ff_pref }}
+          TOUCH: ${{ matrix.touch }}
           TRACE: ${{ matrix.trace }}
-          LOADS: '1000'
+          LOADS: ${{ matrix.loads }}
       - if: failure()
         uses: actions/upload-artifact@v4
         with:
-          name: stress-${{ matrix.browser }}-coop-off-${{ matrix.no_coop }}-trace-${{ matrix.trace }}
+          name: stress-${{ matrix.name }}
           path: stress-out
           retention-days: 7

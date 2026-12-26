@@ -4,14 +4,16 @@ import json, os, sys, time
 from playwright.sync_api import sync_playwright
 
 BROWSER = os.environ.get('BROWSER_NAME', 'chromium'); N = int(os.environ.get('LOADS', '200')); TRACE = os.environ.get('TRACE') == '1'
+FF_PREF = os.environ.get('FF_PREF') == '1'; TOUCH = os.environ.get('TOUCH') == '1'
 OUT = 'stress-out'; os.makedirs(OUT, exist_ok=True)
 STATE = """() => JSON.stringify({ready: document.readyState, url: location.href, app: typeof show, now: Math.round(performance.now()),
   nav: (n => n && {dcl: Math.round(n.domContentLoadedEventEnd), load: Math.round(n.loadEventEnd), type: n.type})(performance.getEntriesByType('navigation')[0])})"""
 failures = 0
 with sync_playwright() as p:
-    browser = getattr(p, BROWSER).launch(); print('version', browser.version, flush=True); start = time.time()
+    prefs = {'firefox_user_prefs': {'browser.tabs.remote.useCrossOriginOpenerPolicy': False}} if FF_PREF else {}
+    browser = getattr(p, BROWSER).launch(**prefs); print('version', browser.version, flush=True); start = time.time()
     for i in range(N):
-        c = browser.new_context(service_workers='block'); log = []; t0 = time.time()
+        c = browser.new_context(service_workers='block', **({'viewport': {'width': 390, 'height': 844}, 'has_touch': True, 'is_mobile': True} if TOUCH else {})); log = []; t0 = time.time()
         if TRACE: c.tracing.start(snapshots=True)
         g = c.new_page(); note = lambda *x: log.append((round(time.time() - t0, 2), *x))
         g.on('request', lambda r: note('sent', r.url)); g.on('requestfinished', lambda r: note('done', r.url))
@@ -29,5 +31,5 @@ with sync_playwright() as p:
             except Exception as again: print('  screenshot unavailable:', str(again).splitlines()[0], flush=True)
         if TRACE: c.tracing.stop(path=f'{OUT}/{i}.zip') if failed else c.tracing.stop()
         c.close()
-    print(f'RESULT {BROWSER} NO_COOP={os.environ.get("NO_COOP", "0")} trace={int(TRACE)} loads={N} failures={failures} seconds={round(time.time() - start)}')
+    print(f'RESULT {BROWSER} NO_COOP={os.environ.get("NO_COOP", "0")} trace={int(TRACE)} ff_pref={int(FF_PREF)} touch={int(TOUCH)} loads={N} failures={failures} seconds={round(time.time() - start)}')
 sys.exit(1 if failures else 0)
