@@ -330,6 +330,9 @@ with sync_playwright() as p:
             done = {u for kind, u in log if kind != 'sent'}
             print('DIAG contexts', len(browser.contexts), 'pending', [u for kind, u in log if kind == 'sent' and u not in done])
             print('DIAG log', log)
+            # Tells a page that never finished apart from a browser driver that missed it finishing.
+            try: print('DIAG page', g.evaluate("[document.readyState, location.href, typeof show, performance.getEntriesByType('navigation')[0]?.domContentLoadedEventEnd]"))
+            except Exception as e: print('DIAG page', e)
             try: print('DIAG server', urllib.request.urlopen(U + '/healthz', timeout=5, context=ssl._create_unverified_context()).read())
             except Exception as e: print('DIAG server', e)
             raise
