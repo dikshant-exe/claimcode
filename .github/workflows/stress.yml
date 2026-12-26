@@ -13,15 +13,20 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          # WebKit lost one navigation in 2000. These look for it again with server-side evidence.
-          - {name: webkit-touch-1, browser: webkit, touch: '1', loads: '3000'}
-          - {name: webkit-touch-2, browser: webkit, touch: '1', loads: '3000'}
-          - {name: webkit-touch-3, browser: webkit, touch: '1', loads: '3000'}
-          - {name: webkit-touch-4, browser: webkit, touch: '1', loads: '3000'}
-          - {name: webkit-desktop-1, browser: webkit, loads: '3000'}
-          - {name: webkit-desktop-2, browser: webkit, loads: '3000'}
-          - {name: webkit-no-coop-1, browser: webkit, touch: '1', no_coop: '1', loads: '3000'}
-          - {name: webkit-no-coop-2, browser: webkit, touch: '1', no_coop: '1', loads: '3000'}
+          # WebKit receives the page and never shows it. Is Cross-Origin-Opener-Policy the trigger, as in
+          # https://bugs.webkit.org/show_bug.cgi?id=327297 ? Same load, with and without the header.
+          - {name: webkit-coop-off-1, browser: webkit, touch: '1', no_coop: '1', loads: '3000'}
+          - {name: webkit-coop-off-2, browser: webkit, touch: '1', no_coop: '1', loads: '3000'}
+          - {name: webkit-coop-off-3, browser: webkit, touch: '1', no_coop: '1', loads: '3000'}
+          - {name: webkit-coop-off-4, browser: webkit, touch: '1', no_coop: '1', loads: '3000'}
+          - {name: webkit-coop-off-5, browser: webkit, touch: '1', no_coop: '1', loads: '3000'}
+          - {name: webkit-coop-off-6, browser: webkit, touch: '1', no_coop: '1', loads: '3000'}
+          - {name: webkit-coop-off-7, browser: webkit, touch: '1', no_coop: '1', loads: '3000'}
+          - {name: webkit-coop-off-8, browser: webkit, touch: '1', no_coop: '1', loads: '3000'}
+          - {name: webkit-coop-on-1, browser: webkit, touch: '1', loads: '3000'}
+          - {name: webkit-coop-on-2, browser: webkit, touch: '1', loads: '3000'}
+          - {name: webkit-coop-on-3, browser: webkit, touch: '1', loads: '3000'}
+          - {name: webkit-coop-on-4, browser: webkit, touch: '1', loads: '3000'}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -30,6 +35,7 @@ jobs:
       - run: node test/stress/serve.js > server.log 2>&1 & sleep 2; python test/stress/load.py
         env:
           BROWSER_NAME: ${{ matrix.browser }}
+          NO_COOP: ${{ matrix.no_coop }}
           FF_PREF: ${{ matrix.ff_pref }}
           TOUCH: ${{ matrix.touch }}
           TRACE: ${{ matrix.trace }}
