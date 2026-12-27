@@ -1,6 +1,6 @@
 name: Repeated browser tests
 # Runs the whole browser suite many times in a row, to show whether it is stable.
-# Run by hand, or by changing this file. Not part of the normal checks.
+# Run by hand, or by changing this file (last run for: the restore ledger). Not part of the normal checks.
 on:
   workflow_dispatch:
   push:
