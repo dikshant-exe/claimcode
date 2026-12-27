@@ -21,7 +21,7 @@ These steps have **not** yet been run on a real host.
 - Perimeter, secrets and firewall: `docs/DEPLOYMENT_SECURITY.md`.
 - Update: replace the files and `systemctl restart claimcode`. Requests in flight get 10 seconds to finish.
 - If it restarted too often to start again (`start-limit-hit`), fix the cause, then `systemctl reset-failed claimcode && systemctl start claimcode`.
-- Roll back: put the previous files back. Earlier versions do not record revocations in the ledger, so do not restore a backup taken while one of them was running. The database stays readable by earlier versions since `aafae36`, but versions without open limits treat limited shares as unlimited until they expire.
+- Roll back: put the previous files back. Earlier versions do not record revocations in the ledger, so after going back to one, do not restore any backup made before or during that time. The database stays readable by earlier versions since `aafae36`, but versions without open limits treat limited shares as unlimited until they expire.
 - Set `PUBLIC_URL=https://your-domain` in the service file for the canonical link, social image and sitemap.
 
 ## Before real users

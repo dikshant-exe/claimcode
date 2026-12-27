@@ -26,7 +26,7 @@ At these limits (10 MB of files per share, 500 MB in total, one instance) a sing
 Schema changes so far only add tables, indexes or a defaulted column. Rolling back past open limits leaves limited shares unlimited until they expire.
 
 ## Invalidation ledger
-`ledger.js` keeps `<DB_PATH>.ledger` (or `LEDGER_PATH`): an append-only list of shares revoked, removed or used up, holding hashed ids and expiry times only. The entry is flushed to disk before the database commits and before anyone is answered. Every start applies it to the database, so an older copy cannot bring those shares back. If the ledger is missing, damaged, older than the database or belongs to another one, every share is held: kept and revocable, but answered as not found until the operator releases or discards it. Entries are dropped after the share would have expired anyway.
+`ledger.js` keeps `<DB_PATH>.ledger` (or `LEDGER_PATH`): an append-only list of shares revoked, removed or used up, holding hashed ids and expiry times only. The entry is flushed to disk before the database commits and before anyone is answered. Every start applies it to the database, so an older copy cannot bring those shares back. If the ledger is missing, damaged, older than the database or belongs to another one, every share is held: kept and revocable, but answered as not found until the operator releases or discards it. A write either lands whole or is cut off again. Once the file passes 1 MB, a timer merges entries and drops those a week past expiry. The database remembers where its ledger is, so a second process given another path refuses to start.
 
 ## File storage
 

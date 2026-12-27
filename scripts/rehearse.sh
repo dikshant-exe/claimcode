@@ -47,8 +47,9 @@ echo '     (waiting a minute for that limit to clear)'; sleep 61
 echo '== outgoing network, from inside the service'
 cgroup=/sys/fs/cgroup$(systemctl show claimcode -p ControlGroup --value)
 check 'control: this machine can reach the internet' 'curl -s -m 8 -o /dev/null https://1.1.1.1'
-check 'the service cannot' "! bash -c 'echo \$\$ >$cgroup/cgroup.procs && exec curl -s -m 8 -o /dev/null https://1.1.1.1'"
-check 'nor the cloud metadata address' "! bash -c 'echo \$\$ >$cgroup/cgroup.procs && exec curl -s -m 8 -o /dev/null http://169.254.169.254/'"
+check 'a test process can be put under the service rules' "bash -c 'echo \$\$ >$cgroup/cgroup.procs'"
+check 'the service cannot' "! bash -c 'echo \$\$ >$cgroup/cgroup.procs || exit 0; exec curl -s -m 8 -o /dev/null https://1.1.1.1'"
+check 'nor the cloud metadata address' "! bash -c 'echo \$\$ >$cgroup/cgroup.procs || exit 0; exec curl -s -m 8 -o /dev/null http://169.254.169.254/'"
 
 echo '== share, restart, crash'
 kept=$(make_share); revoked=$(make_share); once=$(make_share ',"once":true')
@@ -80,18 +81,19 @@ check 'after restore, the revoked share stays revoked' "[ $(open_status "$revoke
 check 'after restore, the one-time share stays used' "[ $(open_status "$once") = 404 ]"
 systemctl stop claimcode; mv $DB.ledger /root/ledger.lost; systemctl start claimcode; wait_ready
 check 'with the ledger lost, shares are held' "[ $(open_status "$kept") = 404 ] && admin held | grep -q '^[1-9]'"
-check 'the hold is logged' 'journalctl -u claimcode --no-pager | grep -q restore_hold'
+logs() { journalctl -u claimcode -u nginx --no-pager >/root/journal.txt; }
+logs; check 'the hold is logged' 'grep -q restore_hold /root/journal.txt'
 admin release
 check 'the operator can release them' "[ $(open_status "$kept") = 200 ]"
 
 echo '== bad configuration and logs'
 cp /etc/claimcode.env /root/env.good; echo 'DATA_KEY=NOT-A-KEY-9f3a' >/etc/claimcode.env; systemctl reset-failed claimcode; systemctl restart claimcode || true; sleep 2
 check 'a bad key stops the start' '! curl -sf --noproxy "*" http://127.0.0.1:3000/healthz'
-check 'and says why without printing it' "journalctl -u claimcode --no-pager | grep -q 'Configuration: DATA_KEY' && ! journalctl -u claimcode --no-pager | grep -q NOT-A-KEY"
+logs; check 'and says why without printing it' "grep -q 'Configuration: DATA_KEY' /root/journal.txt && ! grep -q NOT-A-KEY /root/journal.txt"
 cp /root/env.good /etc/claimcode.env; systemctl reset-failed claimcode; systemctl restart claimcode; wait_ready
 check 'recovers once corrected' "[ $(open_status "$kept") = 200 ]"
 code=$(jq -r .code <<<"$kept")
-check 'the journal holds no content, codes or keys' "! journalctl -u claimcode -u nginx --no-pager | grep -qE 'REHEARSAL-SECRET|$code|$(cut -d= -f2 /root/env.good)'"
+logs; check 'the journal holds no content, codes or keys' "[ -s /root/journal.txt ] && ! grep -qE 'REHEARSAL-SECRET|$code|$(cut -d= -f2 /root/env.good)' /root/journal.txt"
 check 'nginx logs hold no codes' "! grep -rq '$code' /var/log/nginx"
 systemd-analyze security claimcode --no-pager | tail -1
 

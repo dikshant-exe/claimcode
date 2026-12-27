@@ -27,7 +27,7 @@ const netKey=ip=>{const v4=ip.replace(/^::ffff:(?=\d+\.)/i,'');if(!net.isIPv6(v4
   const[head,tail]=v4.split('%')[0].split('::'),a=head?head.split(':'):[],b=tail?tail.split(':'):[];
   const all=tail===undefined?a:[...a,...Array(Math.max(0,8-a.length-b.length)).fill('0'),...b];
   return all.slice(0,4).map(g=>parseInt(g,16).toString(16)).join(':')+'::/64'};
-function createApp({db:file=':memory:',now=Date.now,trustProxy=false,quota=500e6,perAddr=50e6,maxShares=1000,publicUrl='',dataKey='',maxUploads=4,maxInflight=40e6,maxDownloads=8,addrDownloads=4,uploadMs=30000,previousDataKeys='',downloadMs=600000,minFree=100e6,statsMs=0,ledger:ledgerPath=''}={}){
+function createApp({db:file=':memory:',now=Date.now,trustProxy=false,quota=500e6,perAddr=50e6,maxShares=1000,publicUrl='',dataKey='',maxUploads=4,maxInflight=40e6,maxDownloads=8,addrDownloads=4,uploadMs=30000,previousDataKeys='',downloadMs=600000,minFree=100e6,statsMs=0,ledger:ledgerPath='',sweepMs=60000}={}){
   const key=parseKey(dataKey),ring=keyRing(dataKey,previousDataKeys),secure=/^https:/i.test(publicUrl||'');
   const db=new DatabaseSync(file);
   db.exec('PRAGMA busy_timeout=2000');
@@ -75,8 +75,11 @@ function createApp({db:file=':memory:',now=Date.now,trustProxy=false,quota=500e6
   const ready=()=>{try{db.exec('BEGIN IMMEDIATE');db.exec('ROLLBACK');if(journal)fs.accessSync(journal,fs.constants.W_OK)}catch{return false}const free=freeBytes();return free===null||free>=minFree};
   const ROUTES=['/api/shares','/api/retrieve','/api/revoke','/api/status'];
   const sweep=()=>{try{if(db.prepare('DELETE FROM shares WHERE expires<=?').run(now()).changes)db.exec('DELETE FROM views WHERE id NOT IN (SELECT id FROM shares);DELETE FROM held WHERE id NOT IN (SELECT id FROM shares)')}catch(e){failed(e)}
-    try{if(journal&&fs.statSync(journal).size>1e6)ledger.prune(db,journal,now())}catch(e){failed(e)}try{db.prepare('DELETE FROM limits WHERE until<?').run(now())}catch(e){failed(e)}};
-  const timer=setInterval(sweep,60000);timer.unref();
+    try{db.prepare('DELETE FROM limits WHERE until<?').run(now())}catch(e){failed(e)}};
+  // Rewriting the ledger is left to the timer, and only once it has doubled, so requests never wait on it.
+  let compacted=0;
+  const tidy=()=>{try{if(journal&&fs.statSync(journal).size>Math.max(1e6,2*compacted)){ledger.prune(db,journal,now());compacted=fs.statSync(journal).size}}catch(e){failed(e)}};
+  const timer=setInterval(()=>{sweep();tidy()},sweepMs);timer.unref();
   const send=(res,status,body,type='application/json')=>{res.writeHead(status,{'Content-Type':type,'Cache-Control':res.getHeader('Cache-Control')||'no-store','X-Content-Type-Options':'nosniff','Referrer-Policy':'no-referrer','X-Frame-Options':'DENY','X-Robots-Tag':type.startsWith('text/html')&&status===200?'all':'noindex','Content-Security-Policy':"default-src 'self'; img-src 'self' data:; media-src data:; object-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'",'Cross-Origin-Opener-Policy':'same-origin','Cross-Origin-Resource-Policy':'same-origin','Permissions-Policy':'camera=(), microphone=(), geolocation=()',...(secure?{'Strict-Transport-Security':'max-age=31536000'}:{})});res.end(type==='application/json'?JSON.stringify(body):body)};
   const read=(req,limit)=>new Promise((ok,no)=>{const c=[];let n=0;const t=setTimeout(()=>fail(408),uploadMs);
     const fail=e=>{clearTimeout(t);req.removeAllListeners('data');req.resume();no(e)};

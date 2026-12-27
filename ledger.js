@@ -12,10 +12,33 @@ function write(file,id,seq,events){
   try{fs.writeFileSync(d,[{ledger:id,seq},...events].map(e=>JSON.stringify(e)+'\n').join(''));fs.fsyncSync(d)}finally{fs.closeSync(d)}
   fs.renameSync(next,file);flushFolder(file);
 }
-/** Never creates the file: if it has gone, an invalidation must fail loudly rather than start an empty history. */
+/** Cuts a half-written last line off an open file, which needs no disk space. Returns the length kept. */
+function trim(d){
+  let end=fs.fstatSync(d).size;const size=end,block=Buffer.alloc(4096);
+  while(end>0){const from=Math.max(0,end-block.length),got=fs.readSync(d,block,0,end-from,from),at=block.subarray(0,got).lastIndexOf(10);
+    if(at>=0){end=from+at+1;break}end=from}
+  if(end<size){fs.ftruncateSync(d,end);fs.fsyncSync(d)}
+  return end;
+}
+/**
+ * Never creates the file: if it has gone, an invalidation must fail loudly rather than start an empty history.
+ * All or nothing, so a failed write cannot leave a fragment for the next entry to be glued to.
+ * Callers hold the database write lock, so there is one writer at a time.
+ */
 function append(file,lines){
-  const d=fs.openSync(file,fs.constants.O_WRONLY|fs.constants.O_APPEND);
-  try{fs.writeFileSync(d,lines.map(e=>JSON.stringify(e)+'\n').join(''));fs.fsyncSync(d)}finally{fs.closeSync(d)}
+  const d=fs.openSync(file,'r+');
+  try{
+    const at=trim(d),data=Buffer.from(lines.map(e=>JSON.stringify(e)+'\n').join(''));
+    try{for(let done=0;done<data.length;)done+=fs.writeSync(d,data,done,data.length-done,at+done);fs.fsyncSync(d)}
+    catch(e){try{fs.ftruncateSync(d,at)}catch{/* the next append or start trims it */}throw e}
+  }finally{fs.closeSync(d)}
+}
+/** One entry for each share says the same as many: gone, or the fewest opens left. */
+function compact(events){
+  const by=new Map();
+  for(const e of events){const had=by.get(e.id);if(!had){by.set(e.id,{...e});continue}
+    had.x=Math.max(had.x,e.x);had.n=Math.max(had.n,e.n);if(!had.left||!e.left)delete had.left;else had.left=Math.min(had.left,e.left)}
+  return[...by.values()];
 }
 /** null when there is no file. A half-written last line is a crash during an unacknowledged change, and is dropped. */
 function read(file){
@@ -53,6 +76,9 @@ function invalidate(db,file,change){
 /** Brings a database into line with the ledger. Called at every start. Returns why shares were held, or ''. */
 function reconcile(db,file){
   tables(db);
+  // A second process started with another LEDGER_PATH must not take the database away from the running one.
+  const here=path.resolve(file),before=meta(db,'ledger_path');
+  if(before&&before!==here&&!fs.existsSync(here)&&fs.existsSync(before))throw Error('Configuration: this database records its ledger at '+before+'. Set LEDGER_PATH to it, or move that file to '+here+'.');
   return transaction(db,()=>{
     const found=read(file),mine=meta(db,'ledger'),seq=Number(meta(db,'seq')||0);
     for(const e of found?.events||[]){
@@ -70,17 +96,24 @@ function reconcile(db,file){
     else if(found.seq<seq)why='the ledger is older than the database';
     if(why&&!db.prepare('INSERT OR IGNORE INTO held SELECT id FROM shares').run().changes&&!/** @type {any} */(db.prepare('SELECT 1 FROM held').get()))why='';
     const keep=found&&!found.damaged&&(found.id===mine||!mine)&&found.seq>=seq;
-    const id=keep?found.id:crypto.randomUUID(),top=keep?found.seq:seq;
-    setMeta(db,'ledger',id);setMeta(db,'seq',top);
-    if(!keep){if(found)fs.renameSync(file,file+'.replaced-'+Date.now());write(file,id,top,[])}
-    else if(found.torn)write(file,id,top,found.events);
+    // A replacement starts past zero and keeps what could be read, so that putting the same old copy back
+    // again is still recognised. The old file stays in place until the new one is ready.
+    const id=keep?found.id:crypto.randomUUID(),top=keep?found.seq:found||mine?Math.max(found?.seq||0,seq)+1:0;
+    setMeta(db,'ledger',id);setMeta(db,'seq',top);setMeta(db,'ledger_path',here);
+    if(!keep){
+      if(found)try{fs.copyFileSync(file,file+'.replaced-'+Date.now())}catch{/* only for inspection */}
+      write(file,id,top,compact(found?.events||[]));
+    }else if(found.torn){const d=fs.openSync(file,'r+');try{trim(d)}finally{fs.closeSync(d)}}
     return why;
   });
 }
 
-/** Drops entries for shares past their expiry. Holding the write lock keeps other writers out meanwhile. */
+/**
+ * Merges entries and drops those for shares that expired over a week ago (the margin allows for a clock
+ * that ran ahead). Holding the write lock keeps other writers out meanwhile.
+ */
 function prune(db,file,now){
-  transaction(db,()=>{const found=read(file);if(found&&!found.damaged)write(file,found.id,found.seq,found.events.filter(e=>e.x>now))});
+  transaction(db,()=>{const found=read(file);if(found&&!found.damaged)write(file,found.id,found.seq,compact(found.events).filter(e=>e.x>now-7*864e5))});
 }
 
 module.exports={reconcile,invalidate,prune,read,tables};

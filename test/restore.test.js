@@ -70,8 +70,10 @@ test('a copy from before the ledger, put back beside a ledger with history, is h
   a=await start(t,{db});assert.equal(await a.status(gone),404);assert.equal(await a.status(c),404)});
 
 test('a half-written last line is dropped without holding anything',async t=>{const x=await scenario(t);
-  fs.appendFileSync(x.db+'.ledger','{"n":99,"id":"ab');const a=await x.start();
-  assert.equal(await a.status(x.kept),200);assert.equal(ledger.read(x.db+'.ledger').damaged,false)});
+  fs.appendFileSync(x.db+'.ledger','{"n":99,"id":"ab');let a=await x.start();
+  assert.equal(await a.status(x.kept),200);assert.ok(fs.readFileSync(x.db+'.ledger','utf8').endsWith('\n'));
+  assert.equal((await a.api('revoke',x.kept)).status,200);await a.stop();
+  a=await x.start();assert.equal(ledger.read(x.db+'.ledger').damaged,false);assert.equal(a.s.snapshot().alerts.includes('shares_held'),false)});
 
 test('if the ledger cannot be written, nothing is revoked or used up and no success is reported',async t=>{quiet(t);const db=tmp();const a=await start(t,{db});
   const c=await a.api('shares',{items,once:true});fs.renameSync(db+'.ledger',db+'.away');
@@ -90,8 +92,8 @@ test('a one-time open that fails to save is not applied at the next start',async
 
 test('pruning removes only entries for shares that have expired',async t=>{const x=await scenario(t),file=x.db+'.ledger';
   const before=ledger.read(file),d=new DatabaseSync(x.db);
-  ledger.prune(d,file,Date.now());assert.equal(ledger.read(file).events.length,before.events.length);
-  ledger.prune(d,file,Date.now()+8*864e5);d.close();
+  ledger.prune(d,file,Date.now());assert.deepEqual(ledger.read(file).events.map(e=>e.id).sort(),[...new Set(before.events.map(e=>e.id))].sort(),"one entry for each share, none lost");
+  ledger.prune(d,file,Date.now()+20*864e5);d.close();
   const after=ledger.read(file);assert.deepEqual([after.events.length,after.seq,after.id],[0,before.seq,before.id]);
   assert.equal(fs.statSync(file).mode&0o777,0o600)});
 
@@ -103,6 +105,51 @@ test('a server killed outright right after revoking keeps the revocation through
   const {spawn}=require('node:child_process');const child=spawn(process.execPath,[path.join(__dirname,'../server.js')],{env:{...process.env,PORT:'3999',HOST:'127.0.0.1',DB_PATH:db}});t.after(()=>child.kill('SIGKILL'));
   await new Promise(r=>child.stdout.once('data',r));
   const api=async(p,b)=>(await fetch('http://127.0.0.1:3999/api/'+p,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(b)})).json();
-  const c=await api('shares',{items});copy(db,db+'.old');await api('revoke',c);
+  const c=await api('shares',{items});assert.ok(c.code);copy(db,db+'.old');assert.equal((await api('revoke',c)).ok,true);
   child.kill('SIGKILL');await new Promise(r=>child.once('exit',r));copy(db+'.old',db);
   const a=await start(t,{db});assert.equal(await a.status(c),404)});
+
+test('new shares stop while there is still room to revoke',async t=>{quiet(t);const db=tmp();let a=await start(t,{db,minFree:0});
+  const c=await a.api('shares',{items});await a.stop();a=await start(t,{db,minFree:1e18});
+  assert.equal((await a.api('shares',{items})).status,507);assert.equal(await a.status(c),200);assert.equal((await a.api('revoke',c)).status,200)});
+
+test('a write that fails halfway leaves no fragment, and later revocations still count',async t=>{quiet(t);const db=tmp();let a=await start(t,{db});
+  const one=await a.api('shares',{items}),two=await a.api('shares',{items}),kept=await a.api('shares',{items});copy(db,db+'.old');
+  const real=fs.writeSync;let broke=false;
+  const mock=t.mock.method(fs,'writeSync',(...args)=>{if(args.length===5&&!broke){broke=true;real(args[0],args[1],0,10,args[4]);throw Object.assign(Error('full'),{code:'ENOSPC'})}return real(...args)});
+  assert.equal((await a.api('revoke',one)).status,507);mock.mock.restore();assert.ok(broke);
+  assert.ok(fs.readFileSync(db+'.ledger','utf8').endsWith('\n'));
+  assert.equal((await a.api('revoke',two)).status,200);await a.stop();copy(db+'.old',db);a=await start(t,{db});
+  assert.equal(await a.status(two),404);assert.equal(await a.status(kept),200);assert.equal(await a.status(one),200)});
+
+test('a torn line left by a crash does not damage the ledger when the operator tool writes next',async t=>{const db=tmp();let a=await start(t,{db});
+  const c=await a.api('shares',{items}),kept=await a.api('shares',{items});await a.stop();
+  fs.appendFileSync(db+'.ledger','{"n":9,"i');admin(db,'remove',c.code);a=await start(t,{db});
+  assert.equal(await a.status(c),404);assert.equal(await a.status(kept),200)});
+
+/** A copy from before the ledger existed, taken before `gone` was revoked. */
+async function preLedger(t){const db=tmp();let a=await start(t,{db});
+  const kept=await a.api('shares',{items}),gone=await a.api('shares',{items});await a.stop();copy(db,db+'.before');
+  const d=new DatabaseSync(db+'.before');d.exec('DROP TABLE meta;DROP TABLE held');d.close();
+  a=await start(t,{db});await a.api('revoke',gone);await a.stop();return{db,kept,gone,restore:()=>copy(db+'.before',db)}}
+
+test('a damaged ledger and a pre-ledger copy: the shares stay held however often the copy is put back',async t=>{quiet(t);const x=await preLedger(t);
+  fs.appendFileSync(x.db+'.ledger','not json\n');
+  for(let i=0;i<3;i++){x.restore();const a=await start(t,{db:x.db});assert.equal(await a.status(x.gone),404,'restore '+i);assert.equal(await a.status(x.kept),404);await a.stop()}});
+
+test('if the replacement ledger cannot be written, the start fails and the next one still holds',async t=>{quiet(t);const x=await preLedger(t);
+  fs.appendFileSync(x.db+'.ledger','not json\n');x.restore();
+  const real=fs.renameSync;const mock=t.mock.method(fs,'renameSync',(from,to)=>{if(to===x.db+'.ledger')throw Object.assign(Error('full'),{code:'ENOSPC'});return real(from,to)});
+  assert.throws(()=>createApp({db:x.db}),/full/);mock.mock.restore();
+  const a=await start(t,{db:x.db});assert.equal(await a.status(x.gone),404)});
+
+test('a second server with another ledger path is refused and changes nothing',async t=>{const db=tmp(),ledgerAt=db+'.elsewhere';const a=await start(t,{db,ledger:ledgerAt});
+  const c=await a.api('shares',{items});assert.throws(()=>createApp({db}),/records its ledger at/);
+  assert.equal(await a.status(c),200);admin(db,'remove',c.code);assert.equal(await a.status(c),404)});
+
+test('the server compacts a large ledger by itself, keeping what still matters',async t=>{const db=tmp();let a=await start(t,{db});
+  const c=await a.api('shares',{items,once:true});copy(db,db+'.old');assert.equal(await a.status(c),200);await a.stop();
+  const later=Date.now()+864e5;fs.appendFileSync(db+'.ledger',Array.from({length:20000},(_,i)=>JSON.stringify({n:1,t:'x',id:'many',x:later,left:20000-i})+'\n').join(''));
+  a=await start(t,{db,sweepMs:20});await new Promise(r=>setTimeout(r,300));await a.stop();
+  assert.ok(fs.statSync(db+'.ledger').size<1000);assert.equal(ledger.read(db+'.ledger').events.find(e=>e.id==='many').left,1);
+  copy(db+'.old',db);a=await start(t,{db});assert.equal(await a.status(c),404)});

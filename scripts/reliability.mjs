@@ -1,7 +1,7 @@
 // Failure and load drills against real server processes on this machine. Prints what it measured.
 //   node scripts/reliability.mjs            add FULL_DISK_DIR=<small mounted folder> for the real full-disk drill
 import { spawn } from 'node:child_process';
-import { mkdtempSync, statSync, readFileSync, rmSync, truncateSync, openSync, writeSync, unlinkSync } from 'node:fs';
+import { mkdtempSync, statSync, readFileSync, rmSync, truncateSync, openSync, writeSync, unlinkSync, copyFileSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import net from 'node:net';
 import os from 'node:os';
@@ -21,25 +21,37 @@ const stop = async (signal = 'SIGTERM') => { const gone = new Promise(r => child
 const ip = () => `10.${(n >> 16) & 255}.${(n >> 8) & 255}.${n++ & 255}`;
 const api = async (route, body, from = ip()) => {
   const r = await fetch(`${url}/api/${route}`, { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-forwarded-for': from }, body: JSON.stringify(body) });
-  return { status: r.status, ...await r.json() };
+  const out = { status: r.status, ...await r.json() };
+  if (out.code) codes.add(out.code);
+  return out;
 };
+const codes = new Set();
 const text = t => ({ items: [{ kind: 'text', text: t }] });
 const file = mb => ({ items: [{ kind: 'file', name: 'f.bin', data: Buffer.alloc(mb * 1e6, 7).toString('base64') }] });
 const verify = db => execFileSync(process.execPath, ['--disable-warning=ExperimentalWarning', 'scripts/admin.js', 'verify', db]).toString().trim();
 const rss = () => Math.round(Number(/VmRSS:\s+(\d+)/.exec(readFileSync(`/proc/${child.pid}/status`, 'utf8'))[1]) / 1024);
 
-// 1. Killed outright in the middle of writing, ten times.
+// 1. Killed outright in the middle of creating and revoking, ten times; then an older copy is put back.
 {
-  const db = path.join(dir, 'kill.db'), saved = [];
+  const db = path.join(dir, 'kill.db'), saved = [], revoked = [];
+  await start(db);
+  const doomed = []; for (let i = 0; i < 100; i++) doomed.push(await api('shares', text('to be revoked')));
+  await stop(); copyFileSync(db, db + '.old');
   for (let round = 0; round < 10; round++) {
     await start(db);
-    const work = Array.from({ length: 30 }, () => api('shares', text('x'.repeat(2000))).then(r => r.status === 201 && saved.push(r)).catch(() => {}));
-    await new Promise(r => setTimeout(r, 5 + round * 7));
+    const work = [
+      ...Array.from({ length: 30 }, () => api('shares', text('x'.repeat(2000))).then(r => r.status === 201 && saved.push(r)).catch(() => {})),
+      ...doomed.slice(round * 10, round * 10 + 10).map(s => api('revoke', s).then(r => r.status === 200 && revoked.push(s)).catch(() => {})),
+    ];
+    await new Promise(r => setTimeout(r, 10 + round * 9));
     await stop('SIGKILL'); await Promise.all(work);
   }
   await start(db);
   let lost = 0; for (const s of saved) if ((await api('retrieve', s)).status !== 200) lost++;
-  check('kill -9 during writes', lost === 0, `${saved.length} acknowledged shares, ${lost} lost; ${verify(db)}`);
+  check('kill -9 during writes', saved.length > 0 && lost === 0, `${saved.length} acknowledged shares, ${lost} lost; ${verify(db)}`);
+  await stop(); copyFileSync(db + '.old', db); await start(db);
+  let back = 0; for (const s of revoked) if ((await api('retrieve', s)).status !== 404) back++;
+  check('revocations acknowledged before a kill survive a restore', revoked.length > 0 && back === 0, `${revoked.length} revoked, ${back} came back`);
   await stop();
 }
 
@@ -118,7 +130,7 @@ if (process.env.FULL_DISK_DIR) {
   await stop(); unlinkSync(hog);
 }
 
-check('no content or codes in the logs', !/yyyyyyyy|others are served/.test(log));
+check('no content or codes in the logs', codes.size > 0 && !/yyyyyyyy|others are served|to be revoked/.test(log) && ![...codes].some(c => log.includes(c)));
 rmSync(dir, { recursive: true, force: true });
 console.log(failures ? `${failures} drill(s) failed` : 'all drills passed');
 process.exit(failures ? 1 : 0);

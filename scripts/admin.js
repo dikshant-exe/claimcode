@@ -21,7 +21,8 @@ db.exec('PRAGMA busy_timeout=5000;PRAGMA secure_delete=ON');
 const count=()=>/** @type {any} */(db.prepare('SELECT COUNT(*) c, COALESCE(SUM(LENGTH(CAST(items AS BLOB))),0) n FROM shares WHERE expires>?').get(Date.now()));
 // What the operator did, beside the database. No codes, content or addresses.
 const audit=(action,result)=>fs.appendFileSync((process.env.DB_PATH||'clipboard.db')+'.audit.log',JSON.stringify({time:new Date().toISOString(),action,result})+'\n',{mode:0o600});
-const ledgerFile=process.env.LEDGER_PATH||file+'.ledger';
+const recorded=()=>{try{return /** @type {any} */(db.prepare("SELECT v FROM meta WHERE k='ledger_path'").get())?.v}catch{return undefined}};
+const ledgerFile=process.env.LEDGER_PATH||recorded()||file+'.ledger';
 const held=()=>/** @type {any} */(db.prepare('SELECT COUNT(*) c FROM held').get()).c;
 try{
   if(['remove','held','release','discard'].includes(command))tables(db);
