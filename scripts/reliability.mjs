@@ -1,0 +1,124 @@
+// Failure and load drills against real server processes on this machine. Prints what it measured.
+//   node scripts/reliability.mjs            add FULL_DISK_DIR=<small mounted folder> for the real full-disk drill
+import { spawn } from 'node:child_process';
+import { mkdtempSync, statSync, readFileSync, rmSync, truncateSync, openSync, writeSync, unlinkSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import net from 'node:net';
+import os from 'node:os';
+import path from 'node:path';
+
+const dir = mkdtempSync(path.join(os.tmpdir(), 'drill-'));
+const port = 3900 + (process.pid % 90), url = `http://127.0.0.1:${port}`;
+let child, log = '', failures = 0, n = 0;
+const check = (name, ok, detail = '') => { if (!ok) failures++; console.log(`${ok ? 'ok  ' : 'FAIL'} ${name}${detail ? ': ' + detail : ''}`); };
+async function start(db) {
+  const began = Date.now();
+  child = spawn(process.execPath, ['--disable-warning=ExperimentalWarning', 'server.js'], { env: { ...process.env, PORT: String(port), HOST: '127.0.0.1', TRUST_PROXY: '1', DB_PATH: db, MIN_FREE_MB: process.env.FULL_DISK_DIR && db.startsWith(process.env.FULL_DISK_DIR) ? '4' : '0' } });
+  child.stdout.on('data', d => { log += d; }); child.stderr.on('data', d => { log += d; });
+  for (;;) { try { if ((await fetch(url + '/healthz')).ok) return Date.now() - began; } catch { /* not yet */ } if (child.exitCode !== null) throw Error(log); await new Promise(r => setTimeout(r, 20)); }
+}
+const stop = async (signal = 'SIGTERM') => { const gone = new Promise(r => child.once('exit', r)); child.kill(signal); await gone; };
+const ip = () => `10.${(n >> 16) & 255}.${(n >> 8) & 255}.${n++ & 255}`;
+const api = async (route, body, from = ip()) => {
+  const r = await fetch(`${url}/api/${route}`, { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-forwarded-for': from }, body: JSON.stringify(body) });
+  return { status: r.status, ...await r.json() };
+};
+const text = t => ({ items: [{ kind: 'text', text: t }] });
+const file = mb => ({ items: [{ kind: 'file', name: 'f.bin', data: Buffer.alloc(mb * 1e6, 7).toString('base64') }] });
+const verify = db => execFileSync(process.execPath, ['--disable-warning=ExperimentalWarning', 'scripts/admin.js', 'verify', db]).toString().trim();
+const rss = () => Math.round(Number(/VmRSS:\s+(\d+)/.exec(readFileSync(`/proc/${child.pid}/status`, 'utf8'))[1]) / 1024);
+
+// 1. Killed outright in the middle of writing, ten times.
+{
+  const db = path.join(dir, 'kill.db'), saved = [];
+  for (let round = 0; round < 10; round++) {
+    await start(db);
+    const work = Array.from({ length: 30 }, () => api('shares', text('x'.repeat(2000))).then(r => r.status === 201 && saved.push(r)).catch(() => {}));
+    await new Promise(r => setTimeout(r, 5 + round * 7));
+    await stop('SIGKILL'); await Promise.all(work);
+  }
+  await start(db);
+  let lost = 0; for (const s of saved) if ((await api('retrieve', s)).status !== 200) lost++;
+  check('kill -9 during writes', lost === 0, `${saved.length} acknowledged shares, ${lost} lost; ${verify(db)}`);
+  await stop();
+}
+
+// 2. Another process holds the write lock.
+{
+  const { DatabaseSync } = await import('node:sqlite');
+  const db = path.join(dir, 'lock.db'); await start(db);
+  const other = new DatabaseSync(db); other.exec('BEGIN EXCLUSIVE');
+  const began = Date.now(), r = await api('shares', text('a'));
+  const waited = Date.now() - began; other.exec('ROLLBACK'); other.close();
+  check('locked database', r.status === 500 && (await api('shares', text('a'))).status === 201, `answered ${r.status} after ${waited} ms, then recovered`);
+  await stop();
+}
+
+// 3. Clients that never finish. Node checks its limits every 30 seconds, so allow that much over.
+{
+  await start(path.join(dir, 'slow.db'));
+  const held = (request) => new Promise(done => { const began = Date.now(), s = net.connect(port, '127.0.0.1', () => s.write(request)); let got = ''; s.on('data', d => { got += d; }); s.on('error', () => {}); s.on('close', () => done({ seconds: Math.round((Date.now() - began) / 1000), status: got.split(' ')[1] || 'closed' })); });
+  const [headers, body, others] = await Promise.all([
+    held('POST /api/retrieve HTTP/1.1\r\nHost: x\r\n'),
+    held('POST /api/shares HTTP/1.1\r\nHost: x\r\nContent-Type: application/json\r\nContent-Length: 1000\r\n\r\n{'),
+    new Promise(r => setTimeout(r, 1000)).then(() => api('shares', text('others are served'))),
+  ]);
+  check('unfinished headers are dropped', headers.seconds <= 46, `${headers.status} after ${headers.seconds} s`);
+  check('unfinished upload is dropped', body.seconds <= 32, `${body.status} after ${body.seconds} s`);
+  check('others are served meanwhile', others.status === 201);
+  await stop();
+}
+
+// 4. Full-size data: fill to the limits, then measure.
+{
+  const db = path.join(dir, 'large.db'); await start(db);
+  const shares = [];
+  for (let i = 0; i < 70; i++) { const r = await api('shares', file(5)); if (r.status !== 201) break; shares.push(r); }
+  for (let i = shares.length; i < 1000; i++) { const r = await api('shares', text('y'.repeat(100))); if (r.status !== 201) break; shares.push(r); }
+  const full = await api('shares', text('one more'));
+  const size = Math.round(statSync(db).size / 1e6);
+  check('limits hold at full size', full.status === 507, `${shares.length} shares, ${size} MB, next create ${full.status}`);
+  let t = Date.now(); for (const s of shares.slice(-50)) await api('retrieve', s);
+  console.log(`     small retrieve at full size: ${((Date.now() - t) / 50).toFixed(1)} ms each`);
+  let peak = rss(); const watch = setInterval(() => { peak = Math.max(peak, rss()); }, 20);
+  const results = await Promise.all(Array.from({ length: 24 }, (_, i) => api('retrieve', shares[i]).then(r => r.status)));
+  clearInterval(watch);
+  check('24 large downloads at once', results.every(s => s === 200 || s === 503) && results.includes(200), `${results.filter(s => s === 200).length} served, ${results.filter(s => s === 503).length} told to retry, peak memory ${peak} MB`);
+  t = Date.now(); execFileSync(process.execPath, ['--disable-warning=ExperimentalWarning', 'scripts/admin.js', 'backup', db + '.backup'], { env: { ...process.env, DB_PATH: db } });
+  console.log(`     backup of ${size} MB: ${Date.now() - t} ms; ${verify(db + '.backup')}`);
+  await stop(); console.log(`     restart at full size: ${await start(db)} ms`); await stop();
+  // Restore failure: a truncated copy must be refused, not half-served.
+  truncateSync(db + '.backup', Math.floor(statSync(db + '.backup').size / 2));
+  let refused = false; try { verify(db + '.backup'); } catch { refused = true; }
+  check('a truncated backup is rejected by verify', refused);
+}
+
+// 5. Uploads at once.
+{
+  await start(path.join(dir, 'many.db'));
+  const statuses = await Promise.all(Array.from({ length: 20 }, () => api('shares', file(2)).then(r => r.status).catch(() => 'error')));
+  check('20 uploads at once', statuses.every(s => s === 201 || s === 503) && statuses.includes(201), `${statuses.filter(s => s === 201).length} saved, ${statuses.filter(s => s === 503).length} told to retry`);
+  await stop();
+}
+
+// 6. A genuinely full disk.
+if (process.env.FULL_DISK_DIR) {
+  const db = path.join(mkdtempSync(path.join(process.env.FULL_DISK_DIR, 'run-')), 'full.db'); await start(db);
+  const first = await api('shares', file(1)); let last;
+  for (let i = 0; i < 30; i++) { last = await api('shares', file(1)); if (last.status !== 201) break; }
+  const ready = (await fetch(url + '/readyz')).status;
+  const open = (await api('retrieve', first)).status, revoke = (await api('revoke', first)).status;
+  check('a near-full disk refuses new shares and still opens and revokes', last.status === 507 && open === 200 && revoke === 200, `create ${last.status}, readyz ${ready}, retrieve ${open}, revoke ${revoke}`);
+  // Now something else takes every remaining byte.
+  await stop();
+  const hog = path.join(process.env.FULL_DISK_DIR, 'hog');
+  try { const fd = openSync(hog, 'w'); const block = Buffer.alloc(4096); for (;;) writeSync(fd, block); } catch (e) { if (e.code !== 'ENOSPC') throw e; }
+  await start(db);
+  check('restarts on a completely full disk', (await fetch(url + '/healthz')).status === 200, verify(db));
+  await stop(); unlinkSync(hog);
+}
+
+check('no content or codes in the logs', !/yyyyyyyy|others are served/.test(log));
+rmSync(dir, { recursive: true, force: true });
+console.log(failures ? `${failures} drill(s) failed` : 'all drills passed');
+process.exit(failures ? 1 : 0);

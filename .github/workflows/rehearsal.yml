@@ -1,0 +1,19 @@
+name: Install rehearsal
+# Follows deploy/README.md on a throwaway virtual machine with real systemd and nginx. Nothing is exposed.
+on:
+  workflow_dispatch:
+  push:
+    branches: [beta]
+    paths: ['deploy/**', 'server.js', 'ledger.js', 'scripts/admin.js', 'scripts/rehearse.sh', '.github/workflows/rehearsal.yml']
+permissions:
+  contents: read
+jobs:
+  rehearse:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with: {node-version: 22}
+      - run: sudo apt-get update -q && sudo apt-get install -yq nginx jq
+      - run: sudo env "PATH=$PATH" REHEARSAL_ON_DISPOSABLE_MACHINE=yes scripts/rehearse.sh

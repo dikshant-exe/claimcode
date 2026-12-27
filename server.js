@@ -148,6 +148,8 @@ function createApp({db:file=':memory:',now=Date.now,trustProxy=false,quota=500e6
       const pw=typeof b.password==='string'&&b.password?b.password.slice(0,100):null,salt=pw?crypto.randomBytes(16):null;
       const views=b.maxViews===undefined||b.maxViews===null?0:b.maxViews;
       if(views!==0&&!(Number.isInteger(views)&&views>=1&&views<=100))return send(res,400,{error:'The open limit must be from 1 to 100.'});
+      // Stop taking shares while there is still room: revoking, opening once and cleaning up all need to write.
+      const free=freeBytes();if(free!==null&&free-Buffer.byteLength(json)<minFree)return send(res,507,{error:'The server is full. Try again later.'});
       const k=code(),id=codeIds(k,key)[0],owner=crypto.randomBytes(24).toString('hex'),expires=now()+mins*60000;
       const hash=pw?hashPw(pw,salt):null,src=tag('src:',ip),stored=key?seal(json,key,k,id):json,bytes=Buffer.byteLength(stored);
       const used='COALESCE(SUM(LENGTH(CAST(items AS BLOB))),0) n, COUNT(*) c';
@@ -231,9 +233,11 @@ function readConfig(env){
   let url=null;if(env.PUBLIC_URL){try{url=new URL(env.PUBLIC_URL)}catch{/* reported below */}
     if(!url||!['http:','https:'].includes(url.protocol)||url.username||url.password)throw Error('PUBLIC_URL must be an http or https address without a user name.')}
   keyRing(env.DATA_KEY,env.DATA_KEY_PREVIOUS);
+  const minFreeMB=Number(env.MIN_FREE_MB||100);
+  if(!(minFreeMB>=0))throw Error('MIN_FREE_MB must be 0 or more.');
   if(env.TRUST_PROXY==='1'&&!['127.0.0.1','::1','localhost'].includes(host||''))warnings.push('TRUST_PROXY=1 while listening beyond this machine: anyone who can reach the port can choose the address limits apply to.');
   if(url?.protocol==='https:'&&!env.DATA_KEY)warnings.push('DATA_KEY is not set: a copy of the database would be readable.');
-  return{port,host,warnings,options:{db:env.DB_PATH||'clipboard.db',trustProxy:env.TRUST_PROXY==='1',publicUrl:env.PUBLIC_URL,ledger:env.LEDGER_PATH,dataKey:env.DATA_KEY,previousDataKeys:env.DATA_KEY_PREVIOUS,statsMs:300000}};
+  return{port,host,warnings,options:{db:env.DB_PATH||'clipboard.db',trustProxy:env.TRUST_PROXY==='1',publicUrl:env.PUBLIC_URL,minFree:minFreeMB*1e6,ledger:env.LEDGER_PATH,dataKey:env.DATA_KEY,previousDataKeys:env.DATA_KEY_PREVIOUS,statsMs:300000}};
 }
 module.exports={createApp,netKey,codeIds,keyRing,parseKey,norm,readConfig};
 if(require.main===module){

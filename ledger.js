@@ -28,7 +28,8 @@ function read(file){
   return{id,seq,damaged:damaged||!id,torn,events:events.filter(e=>!undone.has(e.t))};
 }
 const meta=(db,k)=>/** @type {any} */(db.prepare('SELECT v FROM meta WHERE k=?').get(k))?.v;
-const setMeta=(db,k,v)=>db.prepare('INSERT INTO meta VALUES(?1,?2) ON CONFLICT(k) DO UPDATE SET v=?2').run(k,String(v));
+// Writes only on a change, so that an ordinary start needs no disk space.
+const setMeta=(db,k,v)=>meta(db,k)===String(v)||db.prepare('INSERT INTO meta VALUES(?1,?2) ON CONFLICT(k) DO UPDATE SET v=?2').run(k,String(v));
 const tables=db=>db.exec('CREATE TABLE IF NOT EXISTS meta(k TEXT PRIMARY KEY,v TEXT);CREATE TABLE IF NOT EXISTS held(id TEXT PRIMARY KEY)');
 const transaction=(db,work)=>{db.exec('BEGIN IMMEDIATE');try{const out=work();db.exec('COMMIT');return out}catch(e){try{db.exec('ROLLBACK')}catch{/* already rolled back */}throw e}};
 
