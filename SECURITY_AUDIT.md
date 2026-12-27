@@ -33,7 +33,7 @@ Items 14 and 15 came from a second review pass by a separate agent of the same m
 
 A separate agent of the same model then tried to break items 16 and 17 and found, among others: a damaged ledger plus a pre-ledger backup could still serve revoked shares; a half-finished write could damage the ledger and hold every share; the ledger could grow large and stall requests; and a second process with another `LEDGER_PATH` could take the database over. These are fixed, each with a test in `test/restore.test.js`, and several weak assertions in the drills and rehearsal were tightened.
 
-CodeQL (JavaScript and TypeScript; Python is not scanned) reported 0 findings on commit `1867e03`. Encryption-key rotation, request limits, proxy address handling, blocked outgoing traffic and log privacy were checked again: see `scripts/reliability.mjs` and `docs/REHEARSAL.md`. There are no sessions or cookies; the only long-lived token is the 192-bit revoke key in the sender's browser, stored hashed on the server.
+CodeQL (JavaScript and TypeScript; Python is not scanned) reported 0 findings on commit `daa8c3a`. Encryption-key rotation, request limits, proxy address handling, blocked outgoing traffic and log privacy were checked again: see `scripts/reliability.mjs` and `docs/REHEARSAL.md`. There are no sessions or cookies; the only long-lived token is the 192-bit revoke key in the sender's browser, stored hashed on the server.
 
 ## Accepted, not fixed
 | Severity | Finding | Why |

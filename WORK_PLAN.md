@@ -10,7 +10,9 @@ Current focus (owner brief, 27 Dec): security, reliability and operations milest
 - [ ] Operator name, contact, licence and security contact
 
 - [ ] Edge WAF/DDoS service, log shipping and alert delivery
-- [ ] Rehearse install and recovery on a real host
+- [x] Install and recovery rehearsed on a throwaway virtual machine (docs/REHEARSAL.md, level A)
+- [ ] Rehearse install and recovery on a real host (level B)
+- [ ] Independent re-check of the last ledger fixes, and an independent security test
 - [ ] Consider moving password hashing off the main thread
 
 ## Rules
