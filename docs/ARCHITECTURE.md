@@ -20,6 +20,7 @@ At these limits (10 MB of files per share, 500 MB in total, one instance) a sing
 - `shares(id, items, expires, salt, pw, once, owner, src)`: `id`, `owner` and `src` are SHA-256 of the code, revoke key and network. `items` is JSON.
 - `views(id, remaining)`: only for shares with an open limit.
 - `limits(k, n, until)`: rate limit counters under hashed keys.
+- With a data key, `id`, `src` and the counter keys are HMACs rather than plain SHA-256.
 
 Schema changes so far only add tables, indexes or a defaulted column. Rolling back past open limits leaves limited shares unlimited until they expire.
 
