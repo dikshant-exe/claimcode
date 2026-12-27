@@ -1,5 +1,7 @@
 name: CI
 on: [push, pull_request]
+permissions:
+  contents: read
 jobs:
   test:
     runs-on: ubuntu-latest
@@ -8,14 +10,14 @@ jobs:
       matrix:
         browser: [chromium, firefox, webkit]
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with: {node-version: 22}
       - run: for f in server.js public/*.js scripts/*.mjs; do node --check "$f" || exit 1; done
-      - run: npm install --no-save --no-package-lock typescript@6.0.3 @types/node@22 && npx tsc -p jsconfig.json
+      - run: npm ci --ignore-scripts && npx tsc -p jsconfig.json
       - run: npm test
-      - run: npm install --no-save --no-package-lock typescript@6.0.3 @types/node@22 axe-core@4.11.0
-      - run: pip install playwright==1.63.0 zxing-cpp==2.3.0 pillow && playwright install --with-deps ${{ matrix.browser }}
+      - run: npm audit --audit-level=high
+      - run: pip install -r requirements-test.txt && playwright install --with-deps ${{ matrix.browser }}
       # WebKit needs one header left out to load pages reliably: see test/serve-without-coop.js.
       - run: |
           if [ "$BROWSER_NAME" = webkit ]; then node test/serve-without-coop.js & else npm start & fi

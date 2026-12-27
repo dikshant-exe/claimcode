@@ -1,6 +1,6 @@
 import ssl, urllib.request
 # Browser tests. Needs: pip install playwright==1.63.0 zxing-cpp==2.3.0 pillow, and a fresh server (npm start).
-# Accessibility checks also run when axe-core is installed (npm install --no-save axe-core@4.11.0).
+# Accessibility checks also run when axe-core is installed (npm ci).
 # The server allows 20 new shares per 10 minutes per address, so restart it between runs.
 import io, json, os, re, shutil, subprocess, wave, zipfile
 import zxingcpp

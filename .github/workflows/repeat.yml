@@ -6,6 +6,8 @@ on:
   push:
     branches: [beta]
     paths: ['.github/workflows/repeat.yml']
+permissions:
+  contents: read
 jobs:
   suite:
     runs-on: ubuntu-latest
@@ -16,11 +18,11 @@ jobs:
         browser: [chromium, firefox, webkit]
         shard: [1, 2, 3]
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with: {node-version: 22}
-      - run: npm install --no-save --no-package-lock axe-core@4.11.0
-      - run: pip install playwright==1.63.0 zxing-cpp==2.3.0 pillow && playwright install --with-deps ${{ matrix.browser }}
+      - run: npm ci --ignore-scripts
+      - run: pip install -r requirements-test.txt && playwright install --with-deps ${{ matrix.browser }}
       - name: Five runs, each against a new server and database
         env:
           BROWSER_NAME: ${{ matrix.browser }}

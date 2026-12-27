@@ -4,3 +4,11 @@ updates:
     directory: /
     target-branch: beta
     schedule: {interval: monthly}
+  - package-ecosystem: npm
+    directory: /
+    target-branch: beta
+    schedule: {interval: monthly}
+  - package-ecosystem: pip
+    directory: /
+    target-branch: beta
+    schedule: {interval: monthly}

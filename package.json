@@ -1,1 +1,1 @@
-{"name":"claimcode","private":true,"engines":{"node":">=22.13"},"scripts":{"start":"node server.js","test":"node --test test/*.test.js"}}
+{"name":"claimcode","private":true,"engines":{"node":">=22.13"},"scripts":{"start":"node server.js","test":"node --test test/*.test.js"},"devDependencies":{"@types/node":"22.20.8","axe-core":"4.11.0","typescript":"6.0.3"}}
