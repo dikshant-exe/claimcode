@@ -1,10 +1,10 @@
 # Deployment security
 
-Steps to install are in [deploy/README.md](../deploy/README.md). Nothing here has run on a real host.
+Steps to install are in [deploy/README.md](../deploy/README.md). Nothing here has run on a real host; [the rehearsal](REHEARSAL.md) runs it on a throwaway machine.
 
 ## In the repository
 - `deploy/nginx.conf`: TLS 1.2+, request and connection limits, body limit, GET/HEAD/POST only, `/readyz` local only, JSON refusals. Checked with a real nginx in a sandbox.
-- `deploy/claimcode.service`: unprivileged user, read-only system, no capabilities, restricted system calls, memory limit, and `IPAddressDeny=any` except localhost, so the app cannot reach the internet, the private network or a cloud metadata address. Passes `systemd-analyze security`; not started under systemd.
+- `deploy/claimcode.service`: unprivileged user, read-only system, no capabilities, restricted system calls, memory limit, and `IPAddressDeny=any` except localhost, so the app cannot reach the internet, the private network or a cloud metadata address. Started under systemd by the rehearsal, which checks that outgoing traffic is blocked.
 
 ## You must configure
 1. **WAF and DDoS protection.** nginx and app limits cannot absorb a distributed flood. Put an edge service (your host's, or a CDN with WAF) in front, then:

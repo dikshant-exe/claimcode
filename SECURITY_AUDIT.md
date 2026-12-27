@@ -24,16 +24,25 @@ No critical or high-severity weakness was found.
 
 Items 14 and 15 came from a second review pass by a separate agent of the same model.
 
+## Second round: restore, disk space and scans
+| # | Severity | Gap | Fix | Test |
+|---|---|---|---|---|
+| 16 | Medium (was accepted) | restoring a backup served revoked and used-up shares again | invalidation ledger kept apart from the database; shares are held when it cannot cover them | `test/restore.test.js` |
+| 17 | Medium | on a nearly full disk, senders could not revoke | new shares stop below `MIN_FREE_MB` free | `test/restore.test.js`; real full disk in `scripts/reliability.mjs` |
+| 18 | Low | `pillow` had CVE-2026-137940 | removed; the browser test decodes PNG itself | browser test; `pip-audit` found nothing |
+
+CodeQL (JavaScript and TypeScript; Python is not scanned) reported 0 findings on commit `1867e03`. Encryption-key rotation, request limits, proxy address handling, blocked outgoing traffic and log privacy were checked again: see `scripts/reliability.mjs` and `docs/REHEARSAL.md`. There are no sessions or cookies; the only long-lived token is the 192-bit revoke key in the sender's browser, stored hashed on the server.
+
 ## Accepted, not fixed
 | Severity | Finding | Why |
 |---|---|---|
 | Medium | A distributed flood can occupy slots or fill the 500 MB store | needs an edge service; per-network limits are in place |
 | Medium | Without `DATA_KEY` a stolen database is readable | allowed for local use; a warning is printed for an https deployment |
-| Medium | Restoring a backup revives revoked and opened shares | inherent; documented, backups not recommended |
+| Medium | Rolling back the whole disk or machine reverts the database and the ledger together | nothing on the same machine can notice; put `LEDGER_PATH` on another volume |
+| Low | A locked database makes a request fail after about 6 s, and the process serves nothing else while it waits | SQLite calls are synchronous; only another process (backup, admin tool) can lock it |
 | Low | Password hashing blocks the process for about 40 ms | limited per network; moving it off the main thread changes the order of limit checks and needs its own change |
 | Low | Someone with a code can lock its password for 15 minutes | the alternative allows more guessing |
 | Low | No malware scanning; not end to end | product decisions for the owner |
-| Low | `pillow` 13.0.0 has CVE-2026-137940 | test tool only, the affected function (ImageMath) is not used, and no fixed release was on PyPI |
 | Low | Secret-scan matches in `server.js` and tests | reviewed: the code alphabet, field names and made-up test values |
 
 ## Checked and sound

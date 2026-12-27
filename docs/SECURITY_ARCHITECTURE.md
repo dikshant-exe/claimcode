@@ -21,6 +21,9 @@ Rows are not re-encrypted (the server does not have their codes). If a key has l
 
 Rolling back to code without `DATA_KEY_PREVIOUS` during a rotation makes shares sealed with the old key unopenable until you roll forward.
 
+### Restores
+Revocations and used-up opens are also written to a ledger outside the database and flushed before the reply ([architecture](ARCHITECTURE.md)). It holds ids and expiry times only. Anyone who can edit it controls the server already.
+
 ## Requests
 - Body limits: 14 MB for create, 4 KB for the rest. Upload time limit 30 s, whole request 60 s, download 10 minutes.
 - At most 4 uploads (2 per network), 40 MB in flight, 8 downloads (4 per network), 200 connections.

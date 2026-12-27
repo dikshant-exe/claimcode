@@ -3,6 +3,7 @@
 - `npm test`: API, limits, restart, concurrency, regression and content type tests (`node --test`).
 - Types: `npm ci && npx tsc -p jsconfig.json`
 - Browser: `pip install -r requirements-test.txt && playwright install chromium`, start the server with a new `DB_PATH`, then `python test/e2e.py`. `BROWSER_NAME` picks chromium, firefox or webkit; `BASE_URL` points elsewhere. Accessibility rules run after `npm ci`.
+- Failure drills: `node scripts/reliability.mjs` (add `FULL_DISK_DIR=<small tmpfs>` for a real full disk). Install rehearsal: [REHEARSAL.md](REHEARSAL.md).
 - Load: `node scripts/load.mjs http://127.0.0.1:3000` against a throwaway database.
 
 CI runs the type check, unit and API tests and the browser test in all three engines.
@@ -18,6 +19,6 @@ The server still sends the header and `test/ui-api.test.js` checks it. So the Fi
 
 `test/stress` repeats the page load and records what the driver, the page, the server and the sockets saw. The "Page load stress" and "Repeated browser tests" workflows run it and the whole suite many times.
 
-`test/hardening.test.js` covers key rotation, slow readers, readiness, logs, configuration, backup and restore. After changing test tools run `npm ci` and `npm audit`; Python tools are in `requirements-test.txt`.
+`test/hardening.test.js` covers key rotation, slow readers, readiness, logs, configuration, backup. `test/restore.test.js` covers what a restore may and may not bring back. After changing test tools run `npm ci` and `npm audit`; Python tools are in `requirements-test.txt`.
 
 Not covered by automation: real phones and cameras, Safari on Apple hardware, screen readers, a real host, and PDF rendering (only the hand-off to the browser viewer is checked).
