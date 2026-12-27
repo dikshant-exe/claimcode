@@ -14,3 +14,8 @@ jobs:
       - uses: github/codeql-action/init@107d1bed955603d0450c957e04541fd3660ec063 # v3
         with: {languages: javascript-typescript}
       - uses: github/codeql-action/analyze@107d1bed955603d0450c957e04541fd3660ec063 # v3
+        with: {output: sarif}
+      # Listing alerts needs a permission not everyone has, so the findings are also printed here.
+      - name: Print findings
+        run: |
+          jq -r '.runs[] | (.results | length) as $n | "findings: \($n)", (.results[] | "\(.ruleId) \(.locations[0].physicalLocation.artifactLocation.uri):\(.locations[0].physicalLocation.region.startLine) \(.message.text | gsub("\n"; " "))")' sarif/*.sarif

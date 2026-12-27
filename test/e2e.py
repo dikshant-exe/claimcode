@@ -1,16 +1,36 @@
 import ssl, urllib.request
-# Browser tests. Needs: pip install playwright==1.63.0 zxing-cpp==2.3.0 pillow, and a fresh server (npm start).
+# Browser tests. Needs: pip install -r requirements-test.txt, and a fresh server (npm start).
 # Accessibility checks also run when axe-core is installed (npm ci).
 # The server allows 20 new shares per 10 minutes per address, so restart it between runs.
-import io, json, os, re, shutil, subprocess, wave, zipfile
+import io, json, os, re, shutil, subprocess, wave, zipfile, struct, zlib
 import zxingcpp
-from PIL import Image
 from playwright.sync_api import sync_playwright, expect
 
 U = os.environ.get('BASE_URL', 'http://localhost:3000')
 AXE = 'node_modules/axe-core/axe.min.js'
 AXE = open(AXE).read() if os.path.exists(AXE) else None
-buf = io.BytesIO(); Image.new('RGB', (40, 24), '#c33').save(buf, 'PNG'); PNG = buf.getvalue()
+# PNGs are written and read here with the standard library, so the tests need no image package.
+def png_chunk(kind, data): return struct.pack('>I', len(data)) + kind + data + struct.pack('>I', zlib.crc32(kind + data))
+PNG = b'\x89PNG\r\n\x1a\n' + png_chunk(b'IHDR', struct.pack('>IIBBBBB', 40, 24, 8, 2, 0, 0, 0)) + png_chunk(b'IDAT', zlib.compress((b'\0' + b'\xcc\x33\x33' * 40) * 24)) + png_chunk(b'IEND', b'')
+
+def grey(png):
+    """An 8-bit, non-interlaced RGB or RGBA screenshot as a grey image the barcode reader accepts."""
+    at, data = 8, b''
+    while at < len(png):
+        size, kind = struct.unpack('>I4s', png[at:at + 8]); body = png[at + 8:at + 8 + size]; at += 12 + size
+        if kind == b'IHDR': w, h, depth, colour, _, _, interlace = struct.unpack('>IIBBBBB', body); assert depth == 8 and colour in (2, 6) and not interlace, body
+        if kind == b'IDAT': data += body
+    n = 3 if colour == 2 else 4; raw = zlib.decompress(data); previous = bytearray(w * n); out = bytearray()
+    for y in range(h):
+        kind, row = raw[y * (w * n + 1)], bytearray(raw[y * (w * n + 1) + 1:(y + 1) * (w * n + 1)])
+        for i in range(w * n):
+            a = row[i - n] if i >= n else 0; b = previous[i]; c = previous[i - n] if i >= n else 0
+            if kind == 1: row[i] = (row[i] + a) & 255
+            elif kind == 2: row[i] = (row[i] + b) & 255
+            elif kind == 3: row[i] = (row[i] + (a + b) // 2) & 255
+            elif kind == 4: p = a + b - c; row[i] = (row[i] + min((a, b, c), key=lambda v: abs(p - v))) & 255
+        previous = row; out += bytes((row[i] * 299 + row[i + 1] * 587 + row[i + 2] * 114) // 1000 for i in range(0, w * n, n))
+    return memoryview(bytes(out)).cast('B', (h, w))
 CSV = b'a,b\n1,2\n'
 BROWSER = os.environ.get('BROWSER_NAME', 'chromium')
 wav = io.BytesIO()
@@ -117,7 +137,7 @@ with sync_playwright() as p:
     a.focus('#label'); a.keyboard.press('Control+Enter'); expect(a.locator('#ticket output')).to_be_visible()
     code = a.inner_text('#ticket output'); assert re.fullmatch(r'[2-9A-Z]{5}-[2-9A-Z]{5}', code), code
     a.wait_for_timeout(500)
-    found = zxingcpp.read_barcodes(Image.open(io.BytesIO(a.locator('.qr').screenshot())))
+    found = zxingcpp.read_barcodes(grey(a.locator('.qr').screenshot()))
     assert [r.text for r in found] == [f'{U}/#{code}'], found
     if CLIPBOARD:
         a.click('text=Copy link'); expect(a.locator('#msg')).to_have_text('Link copied.'); assert clip(a) == f'{U}/#{code}'
