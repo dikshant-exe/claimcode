@@ -13,8 +13,10 @@ const hashPw=(p,s)=>crypto.scryptSync(p,s,32);
 const parseKey=v=>{if(!v)return null;const k=/^[0-9a-f]{64}$/i.test(v)?Buffer.from(v,'hex'):Buffer.from(v,'base64');
   if(k.length!==32)throw Error('DATA_KEY must be 32 bytes, as 64 hex characters or base64.');return k};
 const mac=(key,text)=>crypto.createHmac('sha256',key).update(text).digest();
-/** The ids a code may be stored under: the keyed one first, then the plain hash of shares made before the key was set. */
-const codeIds=(c,key)=>key?[mac(key,'id:'+c).toString('hex'),sha(c)]:[sha(c)];
+/** The ids a code may be stored under: one per data key, newest first, then the plain hash of shares made without a key. */
+const codeIds=(c,...keys)=>[...keys.filter(Boolean).map(k=>mac(k,'id:'+c).toString('hex')),sha(c)];
+/** The current data key, then any older ones still needed to open shares made with them. */
+const keyRing=(current,previous='')=>[parseKey(current),...str(previous).split(',').map(v=>parseKey(v.trim()))].filter(Boolean);
 const seal=(json,key,c,id)=>{const iv=crypto.randomBytes(12),x=crypto.createCipheriv('aes-256-gcm',mac(key,'items:'+c),iv);x.setAAD(Buffer.from(id));
   const body=Buffer.concat([x.update(json,'utf8'),x.final()]);return Buffer.concat([iv,x.getAuthTag(),body])};
 const unseal=(stored,key,c,id)=>{if(typeof stored==='string')return stored;const b=Buffer.from(stored),x=crypto.createDecipheriv('aes-256-gcm',mac(key,'items:'+c),b.subarray(0,12));
@@ -24,8 +26,8 @@ const netKey=ip=>{const v4=ip.replace(/^::ffff:(?=\d+\.)/i,'');if(!net.isIPv6(v4
   const[head,tail]=v4.split('%')[0].split('::'),a=head?head.split(':'):[],b=tail?tail.split(':'):[];
   const all=tail===undefined?a:[...a,...Array(Math.max(0,8-a.length-b.length)).fill('0'),...b];
   return all.slice(0,4).map(g=>parseInt(g,16).toString(16)).join(':')+'::/64'};
-function createApp({db:file=':memory:',now=Date.now,trustProxy=false,quota=500e6,perAddr=50e6,maxShares=1000,publicUrl='',dataKey='',maxUploads=4,maxInflight=40e6,maxDownloads=8,addrDownloads=4,uploadMs=30000}={}){
-  const key=parseKey(dataKey),secure=/^https:/i.test(publicUrl||'');
+function createApp({db:file=':memory:',now=Date.now,trustProxy=false,quota=500e6,perAddr=50e6,maxShares=1000,publicUrl='',dataKey='',maxUploads=4,maxInflight=40e6,maxDownloads=8,addrDownloads=4,uploadMs=30000,previousDataKeys='',downloadMs=600000,minFree=100e6,statsMs=0}={}){
+  const key=parseKey(dataKey),ring=keyRing(dataKey,previousDataKeys),secure=/^https:/i.test(publicUrl||'');
   const db=new DatabaseSync(file);
   db.exec('PRAGMA busy_timeout=2000');
   if(/** @type {any} */(db.prepare('PRAGMA auto_vacuum').get()).auto_vacuum!==1)db.exec('PRAGMA auto_vacuum=FULL;VACUUM');
@@ -39,14 +41,33 @@ function createApp({db:file=':memory:',now=Date.now,trustProxy=false,quota=500e6
   // Optional open limits sit in their own table so an older version can still read the shares table.
   db.exec('CREATE TABLE IF NOT EXISTS views(id TEXT PRIMARY KEY,remaining INTEGER)');
   db.exec('CREATE TABLE IF NOT EXISTS limits(k TEXT PRIMARY KEY,n INTEGER,until INTEGER)');
-  const used_=k=>/** @type {any} */(db.prepare('SELECT n FROM limits WHERE k=? AND until>=?').get(sha(k),now()))?.n||0;
-  const bump=(k,win)=>/** @type {any} */(db.prepare('INSERT INTO limits VALUES(?1,1,?3) ON CONFLICT(k) DO UPDATE SET n=CASE WHEN until<?2 THEN 1 ELSE n+1 END,until=CASE WHEN until<?2 THEN ?3 ELSE until END RETURNING n').get(sha(k),now(),now()+win)).n;
+  // Addresses are few enough to try them all, so with a data key their hashes are keyed with it.
+  const tag=(label,v)=>key?mac(key,label+v).toString('hex'):sha(v);
+  const addressIds=ip=>[...ring.map(k=>mac(k,'src:'+ip).toString('hex')),sha(ip)];
+  const used_=k=>/** @type {any} */(db.prepare('SELECT n FROM limits WHERE k=? AND until>=?').get(tag('limit:',k),now()))?.n||0;
+  const bump=(k,win)=>/** @type {any} */(db.prepare('INSERT INTO limits VALUES(?1,1,?3) ON CONFLICT(k) DO UPDATE SET n=CASE WHEN until<?2 THEN 1 ELSE n+1 END,until=CASE WHEN until<?2 THEN ?3 ELSE until END RETURNING n').get(tag('limit:',k),now(),now()+win)).n;
   let inflight=0,downloads=0;const uploading=new Map(),fetching=new Map();
   // Answers to recent creations, so a retry after a lost reply gets the same share. Memory only, never written to disk.
   const replies=new Map(),KEEP=600000;
-  const sweep=()=>{try{if(db.prepare('DELETE FROM shares WHERE expires<=?').run(now()).changes)db.exec('DELETE FROM views WHERE id NOT IN (SELECT id FROM shares)')}catch(e){console.error('cleanup failed:',e.message)}try{db.prepare('DELETE FROM limits WHERE until<?').run(now())}catch(e){console.error('cleanup failed:',e.message)}};
+  const log=(level,event,fields)=>(level==='info'?console.log:console.error)(JSON.stringify({time:new Date(now()).toISOString(),level,event,...fields}));
+  const fresh=()=>({requests:0,ok:0,refused:0,limited:0,busy:0,full:0,failed:0,aborted:0,cleanup_failures:0,slowest_ms:0});
+  let counts=fresh();
+  const failed=e=>{counts.cleanup_failures++;log('error','cleanup_failed',{error:e.message})};
+  // Totals only: nothing here identifies a person or a share.
+  const snapshot=()=>{
+    const r=/** @type {any} */(db.prepare('SELECT COUNT(*) shares, COALESCE(SUM(LENGTH(CAST(items AS BLOB))),0) bytes FROM shares').get()),free=freeBytes();
+    const alerts=[...(r.bytes>=quota*.8||r.shares>=maxShares*.8?['storage_above_80_percent']:[]),...(free!==null&&free<minFree?['disk_low']:[]),...(counts.failed?['request_failures']:[]),...(counts.cleanup_failures?['cleanup_failures']:[])];
+    return{...counts,shares:r.shares,stored_bytes:r.bytes,free_disk_bytes:free,alerts};
+  };
+  const freeBytes=()=>{if(file===':memory:')return null;try{const f=fs.statfsSync(path.dirname(path.resolve(file)));return f.bavail*f.bsize}catch{return null}};
+  const report=statsMs?setInterval(()=>{try{const s=snapshot();counts=fresh();log(s.alerts.length?'warn':'info','stats',s)}catch(e){log('error','stats_failed',{error:e.message})}},statsMs):null;
+  report?.unref();
+  // Ready means able to take a new share: the database accepts a write and the disk has room.
+  const ready=()=>{try{db.exec('BEGIN IMMEDIATE');db.exec('ROLLBACK')}catch{return false}const free=freeBytes();return free===null||free>=minFree};
+  const ROUTES=['/api/shares','/api/retrieve','/api/revoke','/api/status'];
+  const sweep=()=>{try{if(db.prepare('DELETE FROM shares WHERE expires<=?').run(now()).changes)db.exec('DELETE FROM views WHERE id NOT IN (SELECT id FROM shares)')}catch(e){failed(e)}try{db.prepare('DELETE FROM limits WHERE until<?').run(now())}catch(e){failed(e)}};
   const timer=setInterval(sweep,60000);timer.unref();
-  const send=(res,status,body,type='application/json')=>{res.writeHead(status,{'Content-Type':type,'Cache-Control':res.getHeader('Cache-Control')||'no-store','X-Content-Type-Options':'nosniff','Referrer-Policy':'no-referrer','X-Frame-Options':'DENY','X-Robots-Tag':type.startsWith('text/html')&&status===200?'all':'noindex','Content-Security-Policy':"default-src 'self'; img-src 'self' data:; media-src data:; frame-ancestors 'none'; base-uri 'none'; form-action 'self'",'Cross-Origin-Opener-Policy':'same-origin','Cross-Origin-Resource-Policy':'same-origin','Permissions-Policy':'camera=(), microphone=(), geolocation=()',...(secure?{'Strict-Transport-Security':'max-age=31536000'}:{})});res.end(type==='application/json'?JSON.stringify(body):body)};
+  const send=(res,status,body,type='application/json')=>{res.writeHead(status,{'Content-Type':type,'Cache-Control':res.getHeader('Cache-Control')||'no-store','X-Content-Type-Options':'nosniff','Referrer-Policy':'no-referrer','X-Frame-Options':'DENY','X-Robots-Tag':type.startsWith('text/html')&&status===200?'all':'noindex','Content-Security-Policy':"default-src 'self'; img-src 'self' data:; media-src data:; object-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'",'Cross-Origin-Opener-Policy':'same-origin','Cross-Origin-Resource-Policy':'same-origin','Permissions-Policy':'camera=(), microphone=(), geolocation=()',...(secure?{'Strict-Transport-Security':'max-age=31536000'}:{})});res.end(type==='application/json'?JSON.stringify(body):body)};
   const read=(req,limit)=>new Promise((ok,no)=>{const c=[];let n=0;const t=setTimeout(()=>fail(408),uploadMs);
     const fail=e=>{clearTimeout(t);req.removeAllListeners('data');req.resume();no(e)};
     req.on('data',d=>{n+=d.length;if(n>limit)fail(413);else c.push(d)});
@@ -64,9 +85,17 @@ function createApp({db:file=':memory:',now=Date.now,trustProxy=false,quota=500e6
     const url=origin+(f==='index.html'?'/':'/'+f.replace(/\.html$/,''));
     return body.toString().replace('</head>',`<link rel="canonical" href="${url}">\n<meta property="og:url" content="${url}">\n<meta property="og:image" content="${origin}/og.png">\n<meta name="twitter:card" content="summary_large_image">\n</head>`)};
   const assets=new Map();
-  const server=http.createServer(async(req,res)=>{try{
+  const server=http.createServer(async(req,res)=>{const requestId=crypto.randomUUID(),started=Date.now();
+    // Only known routes are named in logs: any other address could carry something private.
+    const route=ROUTES.includes(String(req.url))?String(req.url):'other';
+    res.setHeader('X-Request-ID',requestId);
+    res.once('close',()=>{const ms=Date.now()-started,s=res.statusCode;counts.requests++;counts.slowest_ms=Math.max(counts.slowest_ms,ms);
+      counts[!res.writableFinished?'aborted':s===429?'limited':s===503?'busy':s===507?'full':s>=500?'failed':s>=400?'refused':'ok']++;
+      if(res.writableFinished&&s>=500&&s!==503&&s!==507)log('error','request_failed',{id:requestId,route,status:s,ms})});
+    try{
     const read_=req.method==='GET'||req.method==='HEAD',asked=String(req.url).split('?')[0];
     if(read_&&asked==='/healthz'){try{db.prepare('SELECT 1 FROM shares LIMIT 1').get()}catch{return send(res,503,{ok:false})}return send(res,200,{ok:true})}
+    if(read_&&asked==='/readyz'){const ok=ready();return send(res,ok?200:503,{ok})}
     if(read_&&files[asked]){const[f,t]=files[asked];let a=assets.get(asked);
       if(!a){const body=Buffer.from(page(f,t));a={body,gz:/^(text|image\/svg|application\/manifest)/.test(t)&&body.length>1024?zlib.gzipSync(body,{level:9}):null,tag:sha(body).slice(0,20)};assets.set(asked,a)}
       const zip=a.gz&&/\bgzip\b/.test(String(req.headers['accept-encoding']||'')),etag='"'+a.tag+(zip?'-gz':'')+'"';
@@ -110,11 +139,11 @@ function createApp({db:file=':memory:',now=Date.now,trustProxy=false,quota=500e6
       const views=b.maxViews===undefined||b.maxViews===null?0:b.maxViews;
       if(views!==0&&!(Number.isInteger(views)&&views>=1&&views<=100))return send(res,400,{error:'The open limit must be from 1 to 100.'});
       const k=code(),id=codeIds(k,key)[0],owner=crypto.randomBytes(24).toString('hex'),expires=now()+mins*60000;
-      const hash=pw?hashPw(pw,salt):null,src=sha(ip),stored=key?seal(json,key,k,id):json,bytes=Buffer.byteLength(stored);
+      const hash=pw?hashPw(pw,salt):null,src=tag('src:',ip),stored=key?seal(json,key,k,id):json,bytes=Buffer.byteLength(stored);
       const used='COALESCE(SUM(LENGTH(CAST(items AS BLOB))),0) n, COUNT(*) c';
       let full=null;db.exec('BEGIN IMMEDIATE');
       try{
-        const all=/** @type {any} */(db.prepare('SELECT '+used+' FROM shares').get()),own=/** @type {any} */(db.prepare('SELECT '+used+' FROM shares WHERE src=?').get(src));
+        const all=/** @type {any} */(db.prepare('SELECT '+used+' FROM shares').get()),ids=addressIds(ip),own=/** @type {any} */(db.prepare('SELECT '+used+' FROM shares WHERE src IN ('+ids.map(()=>'?').join()+')').get(...ids));
         if(all.c>=maxShares||all.n+bytes>quota)full=[507,'The server is full. Try again later.'];
         else if(own.n+bytes>perAddr)full=[429,'You have too much stored. Revoke a share or wait for one to expire.'];
         else{db.prepare('INSERT INTO shares VALUES(?,?,?,?,?,?,?,?)').run(id,stored,expires,salt,hash,b.once?1:0,sha(owner),src);
@@ -128,8 +157,8 @@ function createApp({db:file=':memory:',now=Date.now,trustProxy=false,quota=500e6
     }
     if(req.url==='/api/retrieve'){
       if(used_('r'+ip)>=10)return send(res,429,{error:'Too many attempts. Wait a minute.'});
-      const c=norm(b.code),found=db.prepare('SELECT * FROM shares WHERE id=? AND expires>?');let id='',r=/** @type {any} */(null);
-      for(const candidate of codeIds(c,key)){r=found.get(candidate,now());if(r){id=candidate;break}}
+      const c=norm(b.code),found=db.prepare('SELECT * FROM shares WHERE id=? AND expires>?');let id='',used=key,r=/** @type {any} */(null);
+      for(const[i,candidate]of codeIds(c,...ring).entries()){r=found.get(candidate,now());if(r){id=candidate;used=ring[i];break}}
       if(!r){bump('r'+ip,60000);return send(res,404,{error:'No clipboard found. Check the code; it may have expired.'})}
       if(r.pw&&used_('p'+id)>=20)return send(res,429,{error:'Too many password attempts. Try again in 15 minutes.'});
       // Failed guesses are limited above. Right ones also cost a slow hash, so every attempt is limited.
@@ -140,8 +169,10 @@ function createApp({db:file=':memory:',now=Date.now,trustProxy=false,quota=500e6
       const mine=fetching.get(ip)||0;
       if(downloads>=maxDownloads||mine>=addrDownloads)return busy(res,'The server is busy. Try again shortly.');
       // Decrypted before anything is deleted, so a damaged row cannot use up a one-time share.
-      const items=JSON.parse(unseal(r.items,key,c,id));
+      const items=JSON.parse(unseal(r.items,used,c,id));
       downloads++;fetching.set(ip,mine+1);res.once('close',()=>{downloads--;const left=fetching.get(ip)-1;if(left)fetching.set(ip,left);else fetching.delete(ip)});res.setTimeout(60000,()=>res.destroy());
+      // The idle timeout alone lets a reader who takes one byte at a time hold a download slot for ever.
+      const deadline=setTimeout(()=>res.destroy(),downloadMs);res.once('close',()=>clearTimeout(deadline));
       if(r.once&&!db.prepare('DELETE FROM shares WHERE id=?').run(id).changes)return send(res,404,{error:'Already retrieved.'});
       // Counted and removed in one transaction, so simultaneous requests cannot exceed the limit.
       let remaining=null;db.exec('BEGIN IMMEDIATE');
@@ -159,25 +190,46 @@ function createApp({db:file=':memory:',now=Date.now,trustProxy=false,quota=500e6
       if(bump('s'+ip,60000)>30)return send(res,429,{error:'Too many requests. Wait a minute.'});
       if(!Array.isArray(b.shares)||b.shares.length>30)return send(res,400,{error:'Invalid request.'});
       const find=db.prepare('SELECT 1 FROM shares WHERE id=? AND owner=? AND expires>?');
-      return send(res,200,{active:b.shares.map(x=>codeIds(norm(x?.code),key).some(id=>!!find.get(id,sha(str(x?.owner)),now())))});
+      return send(res,200,{active:b.shares.map(x=>codeIds(norm(x?.code),...ring).some(id=>!!find.get(id,sha(str(x?.owner)),now())))});
     }
     if(req.url==='/api/revoke'){
       if(bump('v'+ip,60000)>60)return send(res,429,{error:'Too many requests. Wait a minute.'});
       let n=0;
-      for(const id of codeIds(norm(b.code),key))if(db.prepare('DELETE FROM shares WHERE id=? AND owner=?').run(id,sha(str(b.owner))).changes){db.prepare('DELETE FROM views WHERE id=?').run(id);n++}
+      for(const id of codeIds(norm(b.code),...ring))if(db.prepare('DELETE FROM shares WHERE id=? AND owner=?').run(id,sha(str(b.owner))).changes){db.prepare('DELETE FROM views WHERE id=?').run(id);n++}
       return send(res,n?200:404,n?{ok:true}:{error:'Share not found.'});
     }
     send(res,404,{error:'Not found'});
-  }catch(e){const s=typeof e==='number'?e:500;if(res.destroyed)return;if(s===408||s===413)res.setHeader('Connection','close');// A parse error quotes what it was reading, which could be someone's content.
-    if(s===500)console.error(e instanceof SyntaxError?'SyntaxError: a stored share could not be read':e.message);send(res,s,{error:s===413?'Too large.':s===400?'Invalid request.':s===408?'Upload took too long.':'Server error.'})}});
+  }catch(e){// SQLite result 13 is "database or disk is full".
+    const s=typeof e==='number'?e:e?.errcode===13?507:500;
+    if(e?.errcode===13)log('error','disk_full',{id:requestId,route});if(res.destroyed)return;if(s===408||s===413)res.setHeader('Connection','close');
+    // A parse error quotes what it was reading, which could be someone's content.
+    if(s===500)log('error','request_error',{id:requestId,route,error:e instanceof SyntaxError?'SyntaxError: a stored share could not be read':e.message});
+    send(res,s,{error:s===413?'Too large.':s===400?'Invalid request.':s===408?'Upload took too long.':s===507?'The server is full. Try again later.':'Server error.'})}});
   server.requestTimeout=60000;server.headersTimeout=15000;server.maxConnections=200;
-  server.on('close',()=>{clearInterval(timer);db.close()});
-  return server;
+  server.on('close',()=>{clearInterval(timer);if(report)clearInterval(report);db.close()});
+  return Object.assign(server,{snapshot});
 }
-module.exports={createApp,netKey,codeIds,parseKey,norm};
+/** Reads the environment, stopping on a value that would quietly weaken or break the service. Never repeats a secret. */
+function readConfig(env){
+  const port=Number(env.PORT||3000),host=env.HOST||undefined,warnings=[];
+  if(!Number.isInteger(port)||port<0||port>65535)throw Error('PORT must be a number from 0 to 65535.');
+  if(!['','0','1'].includes(env.TRUST_PROXY||''))throw Error('TRUST_PROXY must be 1 or 0.');
+  let url=null;if(env.PUBLIC_URL){try{url=new URL(env.PUBLIC_URL)}catch{/* reported below */}
+    if(!url||!['http:','https:'].includes(url.protocol)||url.username||url.password)throw Error('PUBLIC_URL must be an http or https address without a user name.')}
+  keyRing(env.DATA_KEY,env.DATA_KEY_PREVIOUS);
+  if(env.TRUST_PROXY==='1'&&!['127.0.0.1','::1','localhost'].includes(host||''))warnings.push('TRUST_PROXY=1 while listening beyond this machine: anyone who can reach the port can choose the address limits apply to.');
+  if(url?.protocol==='https:'&&!env.DATA_KEY)warnings.push('DATA_KEY is not set: a copy of the database would be readable.');
+  return{port,host,warnings,options:{db:env.DB_PATH||'clipboard.db',trustProxy:env.TRUST_PROXY==='1',publicUrl:env.PUBLIC_URL,dataKey:env.DATA_KEY,previousDataKeys:env.DATA_KEY_PREVIOUS,statsMs:300000}};
+}
+module.exports={createApp,netKey,codeIds,keyRing,parseKey,norm,readConfig};
 if(require.main===module){
-  const server=createApp({db:process.env.DB_PATH||'clipboard.db',trustProxy:process.env.TRUST_PROXY==='1',publicUrl:process.env.PUBLIC_URL,dataKey:process.env.DATA_KEY});
-  server.listen(Number(process.env.PORT||3000),process.env.HOST||undefined,()=>console.log('http://localhost:'+(process.env.PORT||3000)));
+  // The database and anything written beside it are for this user only.
+  process.umask(0o077);
+  let config;try{config=readConfig(process.env)}catch(e){console.error('Configuration: '+e.message);process.exit(1)}
+  const{port,host,warnings,options}=config;
+  for(const w of warnings)console.warn('Warning: '+w);
+  const server=createApp(options);
+  server.listen(port,host,()=>console.log('http://localhost:'+port));
   // Finish requests in flight on stop or restart, but never hang: 10 seconds at most.
   for(const signal of ['SIGTERM','SIGINT'])process.once(signal,()=>{server.close(()=>process.exit(0));server.closeIdleConnections();setTimeout(()=>process.exit(0),10000).unref()});
 }
