@@ -1,5 +1,6 @@
 const http=require('node:http'),fs=require('node:fs'),path=require('node:path'),crypto=require('node:crypto'),net=require('node:net'),zlib=require('node:zlib');
 const {DatabaseSync}=require('node:sqlite');
+const ledger=require('./ledger');
 const A='23456789ABCDEFGHJKMNPQRSTUVWXYZ';
 const LIMIT=14e6, MAXFILES=10e6;
 const sha=s=>crypto.createHash('sha256').update(s).digest('hex');
@@ -26,7 +27,7 @@ const netKey=ip=>{const v4=ip.replace(/^::ffff:(?=\d+\.)/i,'');if(!net.isIPv6(v4
   const[head,tail]=v4.split('%')[0].split('::'),a=head?head.split(':'):[],b=tail?tail.split(':'):[];
   const all=tail===undefined?a:[...a,...Array(Math.max(0,8-a.length-b.length)).fill('0'),...b];
   return all.slice(0,4).map(g=>parseInt(g,16).toString(16)).join(':')+'::/64'};
-function createApp({db:file=':memory:',now=Date.now,trustProxy=false,quota=500e6,perAddr=50e6,maxShares=1000,publicUrl='',dataKey='',maxUploads=4,maxInflight=40e6,maxDownloads=8,addrDownloads=4,uploadMs=30000,previousDataKeys='',downloadMs=600000,minFree=100e6,statsMs=0}={}){
+function createApp({db:file=':memory:',now=Date.now,trustProxy=false,quota=500e6,perAddr=50e6,maxShares=1000,publicUrl='',dataKey='',maxUploads=4,maxInflight=40e6,maxDownloads=8,addrDownloads=4,uploadMs=30000,previousDataKeys='',downloadMs=600000,minFree=100e6,statsMs=0,ledger:ledgerPath=''}={}){
   const key=parseKey(dataKey),ring=keyRing(dataKey,previousDataKeys),secure=/^https:/i.test(publicUrl||'');
   const db=new DatabaseSync(file);
   db.exec('PRAGMA busy_timeout=2000');
@@ -41,6 +42,12 @@ function createApp({db:file=':memory:',now=Date.now,trustProxy=false,quota=500e6
   // Optional open limits sit in their own table so an older version can still read the shares table.
   db.exec('CREATE TABLE IF NOT EXISTS views(id TEXT PRIMARY KEY,remaining INTEGER)');
   db.exec('CREATE TABLE IF NOT EXISTS limits(k TEXT PRIMARY KEY,n INTEGER,until INTEGER)');
+  // Applied before the first request, so a restored database cannot serve what was revoked or used up since.
+  const journal=file===':memory:'?null:ledgerPath||file+'.ledger';
+  ledger.tables(db);
+  const heldBecause=journal?ledger.reconcile(db,journal):'';
+  const held=()=>/** @type {any} */(db.prepare('SELECT COUNT(*) c FROM held').get()).c;
+  const isHeld=id=>!!db.prepare('SELECT 1 FROM held WHERE id=?').get(id);
   // Addresses are few enough to try them all, so with a data key their hashes are keyed with it.
   const tag=(label,v)=>key?mac(key,label+v).toString('hex'):sha(v);
   const addressIds=ip=>[...ring.map(k=>mac(k,'src:'+ip).toString('hex')),sha(ip)];
@@ -54,19 +61,21 @@ function createApp({db:file=':memory:',now=Date.now,trustProxy=false,quota=500e6
   const fresh=()=>({requests:0,ok:0,refused:0,limited:0,busy:0,full:0,failed:0,aborted:0,cleanup_failures:0,slowest_ms:0});
   let counts=fresh();
   const failed=e=>{counts.cleanup_failures++;log('error','cleanup_failed',{error:e.message})};
+  if(heldBecause)log('error','restore_hold',{reason:heldBecause,shares_held:held()});
   // Totals only: nothing here identifies a person or a share.
   const snapshot=()=>{
     const r=/** @type {any} */(db.prepare('SELECT COUNT(*) shares, COALESCE(SUM(LENGTH(CAST(items AS BLOB))),0) bytes FROM shares').get()),free=freeBytes();
-    const alerts=[...(r.bytes>=quota*.8||r.shares>=maxShares*.8?['storage_above_80_percent']:[]),...(free!==null&&free<minFree?['disk_low']:[]),...(counts.failed?['request_failures']:[]),...(counts.cleanup_failures?['cleanup_failures']:[])];
+    const alerts=[...(r.bytes>=quota*.8||r.shares>=maxShares*.8?['storage_above_80_percent']:[]),...(free!==null&&free<minFree?['disk_low']:[]),...(counts.failed?['request_failures']:[]),...(counts.cleanup_failures?['cleanup_failures']:[]),...(held()?['shares_held']:[])];
     return{...counts,shares:r.shares,stored_bytes:r.bytes,free_disk_bytes:free,alerts};
   };
   const freeBytes=()=>{if(file===':memory:')return null;try{const f=fs.statfsSync(path.dirname(path.resolve(file)));return f.bavail*f.bsize}catch{return null}};
   const report=statsMs?setInterval(()=>{try{const s=snapshot();counts=fresh();log(s.alerts.length?'warn':'info','stats',s)}catch(e){log('error','stats_failed',{error:e.message})}},statsMs):null;
   report?.unref();
   // Ready means able to take a new share: the database accepts a write and the disk has room.
-  const ready=()=>{try{db.exec('BEGIN IMMEDIATE');db.exec('ROLLBACK')}catch{return false}const free=freeBytes();return free===null||free>=minFree};
+  const ready=()=>{try{db.exec('BEGIN IMMEDIATE');db.exec('ROLLBACK');if(journal)fs.accessSync(journal,fs.constants.W_OK)}catch{return false}const free=freeBytes();return free===null||free>=minFree};
   const ROUTES=['/api/shares','/api/retrieve','/api/revoke','/api/status'];
-  const sweep=()=>{try{if(db.prepare('DELETE FROM shares WHERE expires<=?').run(now()).changes)db.exec('DELETE FROM views WHERE id NOT IN (SELECT id FROM shares)')}catch(e){failed(e)}try{db.prepare('DELETE FROM limits WHERE until<?').run(now())}catch(e){failed(e)}};
+  const sweep=()=>{try{if(db.prepare('DELETE FROM shares WHERE expires<=?').run(now()).changes)db.exec('DELETE FROM views WHERE id NOT IN (SELECT id FROM shares);DELETE FROM held WHERE id NOT IN (SELECT id FROM shares)')}catch(e){failed(e)}
+    try{if(journal&&fs.statSync(journal).size>1e6)ledger.prune(db,journal,now())}catch(e){failed(e)}try{db.prepare('DELETE FROM limits WHERE until<?').run(now())}catch(e){failed(e)}};
   const timer=setInterval(sweep,60000);timer.unref();
   const send=(res,status,body,type='application/json')=>{res.writeHead(status,{'Content-Type':type,'Cache-Control':res.getHeader('Cache-Control')||'no-store','X-Content-Type-Options':'nosniff','Referrer-Policy':'no-referrer','X-Frame-Options':'DENY','X-Robots-Tag':type.startsWith('text/html')&&status===200?'all':'noindex','Content-Security-Policy':"default-src 'self'; img-src 'self' data:; media-src data:; object-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'",'Cross-Origin-Opener-Policy':'same-origin','Cross-Origin-Resource-Policy':'same-origin','Permissions-Policy':'camera=(), microphone=(), geolocation=()',...(secure?{'Strict-Transport-Security':'max-age=31536000'}:{})});res.end(type==='application/json'?JSON.stringify(body):body)};
   const read=(req,limit)=>new Promise((ok,no)=>{const c=[];let n=0;const t=setTimeout(()=>fail(408),uploadMs);
@@ -160,6 +169,7 @@ function createApp({db:file=':memory:',now=Date.now,trustProxy=false,quota=500e6
       if(used_('r'+ip)>=10)return send(res,429,{error:'Too many attempts. Wait a minute.'});
       const c=norm(b.code),found=db.prepare('SELECT * FROM shares WHERE id=? AND expires>?');let id='',used=key,r=/** @type {any} */(null);
       for(const[i,candidate]of codeIds(c,...ring).entries()){r=found.get(candidate,now());if(r){id=candidate;used=ring[i];break}}
+      if(r&&isHeld(id))r=null;
       if(!r){bump('r'+ip,60000);return send(res,404,{error:'No clipboard found. Check the code; it may have expired.'})}
       if(r.pw&&used_('p'+id)>=20)return send(res,429,{error:'Too many password attempts. Try again in 15 minutes.'});
       // Failed guesses are limited above. Right ones also cost a slow hash, so every attempt is limited.
@@ -174,16 +184,17 @@ function createApp({db:file=':memory:',now=Date.now,trustProxy=false,quota=500e6
       downloads++;fetching.set(ip,mine+1);res.once('close',()=>{downloads--;const left=fetching.get(ip)-1;if(left)fetching.set(ip,left);else fetching.delete(ip)});res.setTimeout(60000,()=>res.destroy());
       // The idle timeout alone lets a reader who takes one byte at a time hold a download slot for ever.
       const deadline=setTimeout(()=>res.destroy(),downloadMs);res.once('close',()=>clearTimeout(deadline));
-      if(r.once&&!db.prepare('DELETE FROM shares WHERE id=?').run(id).changes)return send(res,404,{error:'Already retrieved.'});
-      // Counted and removed in one transaction, so simultaneous requests cannot exceed the limit.
-      let remaining=null;db.exec('BEGIN IMMEDIATE');
-      try{
+      // Counted, removed and written to the ledger in one transaction, so simultaneous requests cannot exceed a limit.
+      let remaining=null,gone=false;
+      ledger.invalidate(db,journal,()=>{
         // Checked again inside the transaction, in case another process removed it since it was read.
-        if(!r.once&&!db.prepare('SELECT 1 FROM shares WHERE id=?').get(id)){db.exec('COMMIT');return send(res,404,{error:'No clipboard found. Check the code; it may have expired.'})}
-        const v=/** @type {any} */(db.prepare('UPDATE views SET remaining=remaining-1 WHERE id=? RETURNING remaining').get(id));
-        if(v){remaining=v.remaining;if(remaining<=0){db.prepare('DELETE FROM shares WHERE id=?').run(id);db.prepare('DELETE FROM views WHERE id=?').run(id)}}
-        db.exec('COMMIT');
-      }catch(e){try{db.exec('ROLLBACK')}catch{/* already rolled back */}throw e}
+        if(!db.prepare('SELECT 1 FROM shares WHERE id=?').get(id)){gone=true;return[]}
+        const v=r.once?null:/** @type {any} */(db.prepare('UPDATE views SET remaining=remaining-1 WHERE id=? RETURNING remaining').all(id)[0]);
+        if(v)remaining=v.remaining;
+        if(r.once||(v&&remaining<=0)){db.prepare('DELETE FROM shares WHERE id=?').run(id);db.prepare('DELETE FROM views WHERE id=?').run(id);return[{id,x:r.expires}]}
+        return v?[{id,x:r.expires,left:remaining}]:[];
+      });
+      if(gone)return send(res,404,{error:r.once?'Already retrieved.':'No clipboard found. Check the code; it may have expired.'});
       return send(res,200,{items,expires:r.expires,once:!!r.once,...(remaining===null?{}:{remaining})});
     }
     if(req.url==='/api/status'){
@@ -196,12 +207,14 @@ function createApp({db:file=':memory:',now=Date.now,trustProxy=false,quota=500e6
     if(req.url==='/api/revoke'){
       if(bump('v'+ip,60000)>60)return send(res,429,{error:'Too many requests. Wait a minute.'});
       let n=0;
-      for(const id of codeIds(norm(b.code),...ring))if(db.prepare('DELETE FROM shares WHERE id=? AND owner=?').run(id,sha(str(b.owner))).changes){db.prepare('DELETE FROM views WHERE id=?').run(id);n++}
+      ledger.invalidate(db,journal,()=>codeIds(norm(b.code),...ring).flatMap(id=>{
+        const x=/** @type {any} */(db.prepare('DELETE FROM shares WHERE id=? AND owner=? RETURNING expires').all(id,sha(str(b.owner)))[0])?.expires;
+        if(x===undefined)return[];db.prepare('DELETE FROM views WHERE id=?').run(id);db.prepare('DELETE FROM held WHERE id=?').run(id);n++;return[{id,x}]}));
       return send(res,n?200:404,n?{ok:true}:{error:'Share not found.'});
     }
     send(res,404,{error:'Not found'});
   }catch(e){// SQLite result 13 is "database or disk is full".
-    const s=typeof e==='number'?e:e?.errcode===13?507:500;
+    const s=typeof e==='number'?e:e?.errcode===13||e?.code==='ENOSPC'?507:500;
     if(e?.errcode===13)log('error','disk_full',{id:requestId,route});if(res.destroyed)return;if(s===408||s===413)res.setHeader('Connection','close');
     // A parse error quotes what it was reading, which could be someone's content.
     if(s===500)log('error','request_error',{id:requestId,route,error:e instanceof SyntaxError?'SyntaxError: a stored share could not be read':e.message});
@@ -220,7 +233,7 @@ function readConfig(env){
   keyRing(env.DATA_KEY,env.DATA_KEY_PREVIOUS);
   if(env.TRUST_PROXY==='1'&&!['127.0.0.1','::1','localhost'].includes(host||''))warnings.push('TRUST_PROXY=1 while listening beyond this machine: anyone who can reach the port can choose the address limits apply to.');
   if(url?.protocol==='https:'&&!env.DATA_KEY)warnings.push('DATA_KEY is not set: a copy of the database would be readable.');
-  return{port,host,warnings,options:{db:env.DB_PATH||'clipboard.db',trustProxy:env.TRUST_PROXY==='1',publicUrl:env.PUBLIC_URL,dataKey:env.DATA_KEY,previousDataKeys:env.DATA_KEY_PREVIOUS,statsMs:300000}};
+  return{port,host,warnings,options:{db:env.DB_PATH||'clipboard.db',trustProxy:env.TRUST_PROXY==='1',publicUrl:env.PUBLIC_URL,ledger:env.LEDGER_PATH,dataKey:env.DATA_KEY,previousDataKeys:env.DATA_KEY_PREVIOUS,statsMs:300000}};
 }
 module.exports={createApp,netKey,codeIds,keyRing,parseKey,norm,readConfig};
 if(require.main===module){

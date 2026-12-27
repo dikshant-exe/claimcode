@@ -1,0 +1,108 @@
+// What a restored database must never do: serve something that was revoked or used up after the copy was made.
+const test=require('node:test'),assert=require('node:assert'),fs=require('node:fs'),os=require('node:os'),path=require('node:path');
+const {execFileSync}=require('node:child_process'),{DatabaseSync}=require('node:sqlite');
+const {createApp}=require('../server'),ledger=require('../ledger');
+const ADMIN=path.join(__dirname,'../scripts/admin.js');
+const items=[{kind:'text',text:'still mine'}];
+const tmp=()=>path.join(fs.mkdtempSync(path.join(os.tmpdir(),'cc-')),'c.db');
+async function start(t,o){const s=createApp({trustProxy:true,...o});await new Promise(r=>s.listen(0,r));
+  let open=true;const stop=()=>new Promise(r=>{if(!open)return r();open=false;s.closeAllConnections();s.close(r)});t.after(stop);
+  let n=0;const api=async(p,b)=>{const r=await fetch(`http://127.0.0.1:${s.address().port}/api/${p}`,{method:'POST',headers:{'Content-Type':'application/json','x-forwarded-for':'10.0.'+(n>>8)+'.'+(n++&255)},body:JSON.stringify(b)});return{status:r.status,...await r.json()}};
+  return{s,api,stop,status:async c=>(await api('retrieve',c)).status}}
+const copy=(db,to)=>fs.copyFileSync(db,to);
+const admin=(db,...args)=>execFileSync(process.execPath,[ADMIN,...args],{env:{...process.env,DB_PATH:db},stdio:['ignore','pipe','pipe']}).toString();
+const quiet=t=>{const lines=[];t.mock.method(console,'error',l=>lines.push(String(l)));return lines};
+
+/** A database with one share of each kind, copied, after which every one but `kept` is invalidated. */
+async function scenario(t,{how=copy}={}){const db=tmp(),old=db+'.old';let a=await start(t,{db});
+  const make=extra=>a.api('shares',{items,...extra});
+  const kept=await make(),revoked=await make(),once=await make({once:true}),twice=await make({maxViews:2}),three=await make({maxViews:3}),removed=await make();
+  how(db,old);
+  assert.equal((await a.api('revoke',revoked)).status,200);assert.equal(await a.status(once),200);
+  assert.equal(await a.status(twice),200);assert.equal(await a.status(twice),200);
+  assert.equal(await a.status(three),200);admin(db,'remove',removed.code);await a.stop();
+  return{db,old,kept,revoked,once,twice,three,removed,restore:()=>copy(old,db),start:async()=>a=await start(t,{db})}}
+
+for(const[name,how]of[['a plain file copy',copy],['admin.js backup',(db,to)=>admin(db,'backup',to)]])
+test('restoring '+name+' does not revive revoked, opened, used-up or removed shares',async t=>{const x=await scenario(t,{how});
+  x.restore();const a=await x.start();
+  assert.equal(await a.status(x.kept),200,'untouched shares survive');
+  for(const c of[x.revoked,x.once,x.twice,x.removed])assert.equal(await a.status(c),404);
+  // One of three opens was used before the copy was restored: two remain, not three.
+  assert.equal(await a.status(x.three),200);assert.equal((await a.api('retrieve',x.three)).remaining,0);assert.equal(await a.status(x.three),404);
+  assert.equal(a.s.snapshot().alerts.includes('shares_held'),false)});
+
+const losses={
+  'the ledger is missing':db=>fs.rmSync(db+'.ledger'),
+  'the ledger is damaged':db=>fs.appendFileSync(db+'.ledger','not json\n'),
+  'the ledger belongs to another database':db=>fs.writeFileSync(db+'.ledger','{"ledger":"someone-else","seq":99}\n'),
+};
+for(const[why,lose]of Object.entries(losses))
+test('when '+why+', restored shares are held: kept, not served, still revocable',async t=>{const lines=quiet(t),x=await scenario(t);
+  x.restore();lose(x.db);let a=await x.start();
+  assert.ok(lines.some(l=>l.includes('restore_hold')&&l.includes(why)),lines.join());
+  for(const c of[x.kept,x.revoked,x.once])assert.equal(await a.status(c),404);
+  assert.equal((await a.api('status',{shares:[x.kept]})).active[0],true,'the sender keeps the revoke key');
+  assert.equal((await a.api('revoke',x.three)).status,200,'a held share can still be revoked');
+  const fresh=await a.api('shares',{items});assert.equal(await a.status(fresh),200,'new shares work');
+  // The hold survives a restart, and the operator decides.
+  await a.stop();a=await x.start();assert.equal(await a.status(x.kept),404);
+  assert.match(admin(x.db,'held'),/^[1-9]\d* shares are held/);admin(x.db,'release');assert.equal(await a.status(x.kept),200)});
+
+test('a ledger older than the database holds the shares',async t=>{quiet(t);const db=tmp();let a=await start(t,{db});
+  const one=await a.api('shares',{items}),two=await a.api('shares',{items});copy(db+'.ledger',db+'.earlier');
+  await a.api('revoke',one);await a.stop();copy(db+'.earlier',db+'.ledger');
+  a=await start(t,{db});assert.equal(await a.status(two),404)});
+
+test('discard deletes held shares and records it, so a second restore cannot bring them back',async t=>{quiet(t);const x=await scenario(t);
+  x.restore();fs.rmSync(x.db+'.ledger');let a=await x.start();await a.stop();copy(x.db,x.db+'.held');
+  admin(x.db,'discard');copy(x.db+'.held',x.db);a=await x.start();admin(x.db,'release');assert.equal(await a.status(x.kept),404)});
+
+test('upgrading a database from before the ledger holds nothing',async t=>{const db=tmp();let a=await start(t,{db});
+  const c=await a.api('shares',{items});await a.stop();
+  const d=new DatabaseSync(db);d.exec('DROP TABLE meta;DROP TABLE held');d.close();fs.rmSync(db+'.ledger');
+  a=await start(t,{db});assert.equal(await a.status(c),200)});
+
+test('a copy from before the ledger, put back beside a ledger with history, is held',async t=>{quiet(t);const db=tmp();let a=await start(t,{db});
+  const c=await a.api('shares',{items}),gone=await a.api('shares',{items});await a.stop();copy(db,db+'.before');
+  let d=new DatabaseSync(db+'.before');d.exec('DROP TABLE meta;DROP TABLE held');d.close();
+  a=await start(t,{db});await a.api('revoke',gone);await a.stop();copy(db+'.before',db);
+  a=await start(t,{db});assert.equal(await a.status(gone),404);assert.equal(await a.status(c),404)});
+
+test('a half-written last line is dropped without holding anything',async t=>{const x=await scenario(t);
+  fs.appendFileSync(x.db+'.ledger','{"n":99,"id":"ab');const a=await x.start();
+  assert.equal(await a.status(x.kept),200);assert.equal(ledger.read(x.db+'.ledger').damaged,false)});
+
+test('if the ledger cannot be written, nothing is revoked or used up and no success is reported',async t=>{quiet(t);const db=tmp();const a=await start(t,{db});
+  const c=await a.api('shares',{items,once:true});fs.renameSync(db+'.ledger',db+'.away');
+  assert.equal((await a.api('revoke',c)).status,500);assert.equal(await a.status(c),500);
+  assert.equal(fs.existsSync(db+'.ledger'),false,'never silently replaced');
+  fs.renameSync(db+'.away',db+'.ledger');assert.equal(await a.status(c),200)});
+
+test('a one-time open that fails to save is not applied at the next start',async t=>{quiet(t);const db=tmp();let a=await start(t,{db});
+  const c=await a.api('shares',{items,once:true});
+  const reader=new DatabaseSync(db);reader.exec('BEGIN');reader.prepare('SELECT COUNT(*) FROM shares').get();
+  assert.equal(await a.status(c),500);reader.exec('ROLLBACK');reader.close();
+  // A second failure-free change takes the same number as the undone one, and must still count.
+  const other=await a.api('shares',{items});assert.equal((await a.api('revoke',other)).status,200);
+  copy(db,db+'.old');await a.stop();a=await start(t,{db});
+  assert.equal(await a.status(c),200);assert.equal(ledger.read(db+'.ledger').events.filter(e=>e.id).length,2)});
+
+test('pruning removes only entries for shares that have expired',async t=>{const x=await scenario(t),file=x.db+'.ledger';
+  const before=ledger.read(file),d=new DatabaseSync(x.db);
+  ledger.prune(d,file,Date.now());assert.equal(ledger.read(file).events.length,before.events.length);
+  ledger.prune(d,file,Date.now()+8*864e5);d.close();
+  const after=ledger.read(file);assert.deepEqual([after.events.length,after.seq,after.id],[0,before.seq,before.id]);
+  assert.equal(fs.statSync(file).mode&0o777,0o600)});
+
+test('the ledger holds no codes, keys or content',async t=>{const x=await scenario(t),text=fs.readFileSync(x.db+'.ledger','utf8');
+  for(const c of[x.revoked,x.once,x.twice])assert.ok(!text.includes(c.code)&&!text.includes(c.owner));
+  assert.doesNotMatch(text,/still mine|10\.0\./)});
+
+test('a server killed outright right after revoking keeps the revocation through a restore',async t=>{const db=tmp();
+  const {spawn}=require('node:child_process');const child=spawn(process.execPath,[path.join(__dirname,'../server.js')],{env:{...process.env,PORT:'3999',HOST:'127.0.0.1',DB_PATH:db}});t.after(()=>child.kill('SIGKILL'));
+  await new Promise(r=>child.stdout.once('data',r));
+  const api=async(p,b)=>(await fetch('http://127.0.0.1:3999/api/'+p,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(b)})).json();
+  const c=await api('shares',{items});copy(db,db+'.old');await api('revoke',c);
+  child.kill('SIGKILL');await new Promise(r=>child.once('exit',r));copy(db+'.old',db);
+  const a=await start(t,{db});assert.equal(await a.status(c),404)});

@@ -77,12 +77,13 @@ test('an unsafe configuration is refused or warned about, without repeating secr
   assert.equal(readConfig({TRUST_PROXY:'1',PUBLIC_URL:'https://x.test'}).warnings.length,2)});
 
 test('a backup taken while the server runs restores and opens',async t=>{const db=tmp(),copy=db+'.backup',env={...process.env,DB_PATH:db,DATA_KEY:K1};
-  const a=await start(t,{db,dataKey:K1});const c=await a.api('shares',{items});
+  let a=await start(t,{db,dataKey:K1});const kept=await a.api('shares',{items}),revoked=await a.api('shares',{items});
   const run=(...args)=>execFileSync(process.execPath,[ADMIN,...args],{env,stdio:['ignore','pipe','pipe']}).toString();
-  run('backup',copy);assert.equal(fs.statSync(copy).mode&0o777,0o600);assert.match(run('verify',copy),/Intact\. 1 live/);
+  run('backup',copy);assert.equal(fs.statSync(copy).mode&0o777,0o600);assert.match(run('verify',copy),/Intact\. 2 live/);
   assert.equal(spawnSync(process.execPath,[ADMIN,'backup',copy],{env}).status,1);
-  await a.api('revoke',c);
-  const restored=await start(t,{db:copy,dataKey:K1});assert.equal((await restored.api('retrieve',c)).items[0].text,'keep me private')});
+  await a.api('revoke',revoked);await a.stop();fs.copyFileSync(copy,db);
+  a=await start(t,{db,dataKey:K1});
+  assert.equal((await a.api('retrieve',kept)).items[0].text,'keep me private');assert.equal((await a.api('retrieve',revoked)).status,404)});
 
 test('verify reports a damaged backup',()=>{const bad=tmp();fs.writeFileSync(bad,crypto.randomBytes(8192));
   const r=spawnSync(process.execPath,[ADMIN,'verify',bad]);assert.notEqual(r.status,0)});
