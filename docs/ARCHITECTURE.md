@@ -36,6 +36,29 @@ File bytes are base64 inside `shares.items`. `secure_delete` and full auto-vacuu
 ## Memory
 Measured on Linux with Node 22: about 45 MB idle; about 260 MB at the peak of repeated 10 MB uploads; about 575 MB with many 10 MB downloads at once. Give the process at least 1 GB, or lower `maxUploads` and `maxDownloads`.
 
+## Infrastructure decisions (December 2026)
+| Item | Class | Reason |
+|---|---|---|
+| WAF | implement later (operator) | needs an edge provider; proxy limits are provided |
+| DDoS protection | partly implemented; edge later | app and nginx limits cannot absorb a distributed flood |
+| SSRF protection | not applicable | no outgoing requests; systemd blocks them as well |
+| Sensitive-field encryption | implemented | AES-256-GCM, now with rotation |
+| mTLS | not applicable | one service over localhost |
+| Signed expiring URLs | unnecessary | no download has its own address |
+| Uniform login errors | not applicable | no login; share lookups already answer alike |
+| Device and session management | not applicable | no accounts |
+| Admin gateway | not applicable | no web administration; SSH is the gate |
+| Restricted outgoing traffic | implemented in deploy/ | untested on a real host |
+| Tamper-resistant audit log | implement later | ship logs to a separate host |
+| Multi-region | unnecessary | one small instance |
+| Per-customer quotas | implemented | per network: storage, creates, uploads, downloads |
+| Cache-stampede protection | not applicable | only static files are cached, built once |
+| Job priority, separate pools | unnecessary | one short cleanup task |
+| Event streaming | unnecessary | no consumer |
+| Retention | implemented | expiry and minute cleanup; no archive wanted |
+| Service discovery | not applicable | one instance |
+| Materialized views | unnecessary | at most 1,000 rows, quota sums use an index |
+
 ## Considered and not built
 | Item | Decision |
 |---|---|

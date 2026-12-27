@@ -1,0 +1,21 @@
+# Deployment security
+
+Steps to install are in [deploy/README.md](../deploy/README.md). Nothing here has run on a real host.
+
+## In the repository
+- `deploy/nginx.conf`: TLS 1.2+, request and connection limits, body limit, GET/HEAD/POST only, `/readyz` local only, JSON refusals. Checked with a real nginx in a sandbox.
+- `deploy/claimcode.service`: unprivileged user, read-only system, no capabilities, restricted system calls, memory limit, and `IPAddressDeny=any` except localhost, so the app cannot reach the internet, the private network or a cloud metadata address. Passes `systemd-analyze security`; not started under systemd.
+
+## You must configure
+1. **WAF and DDoS protection.** nginx and app limits cannot absorb a distributed flood. Put an edge service (your host's, or a CDN with WAF) in front, then:
+   - allow only that service to reach ports 80 and 443;
+   - make nginx take the visitor's address from it (`set_real_ip_from` its ranges, `real_ip_header`), or every visitor shares one limit;
+   - rate limit `POST /api/*`; allow bodies up to 14 MB on `/api/shares`;
+   - do not cache `/api/`, and do not log request bodies.
+2. **Firewall:** inbound 22 (from your address), 80, 443 only.
+3. **Secrets:** `/etc/claimcode.env`, mode 0600, with `DATA_KEY`; a copy stored away from the server. Never in the repository, the unit file or a ticket.
+4. **Monitoring and log shipping** (see [operations](OPERATIONS.md)).
+5. **Operating system and Node security updates.**
+6. A security contact in `SECURITY.md`.
+
+No mutual TLS: there is one service, reached from nginx over localhost. If the proxy moves to another machine, protect that link (private network or mTLS) and widen `IPAddressAllow` to that address only.
