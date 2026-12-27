@@ -71,7 +71,7 @@ restore() {
   systemctl stop claimcode
   mv $DB /root/damaged-$1.db
   cp /root/backup.db $DB
-  chown --reference=/var/lib/private/claimcode $DB && chmod 600 $DB
+  chown --reference=/var/lib/claimcode $DB && chmod 600 $DB
   systemctl start claimcode && wait_ready
 }
 restore first
@@ -85,7 +85,7 @@ admin release
 check 'the operator can release them' "[ $(open_status "$kept") = 200 ]"
 
 echo '== bad configuration and logs'
-cp /etc/claimcode.env /root/env.good; echo 'DATA_KEY=NOT-A-KEY-9f3a' >/etc/claimcode.env; systemctl restart claimcode || true; sleep 2
+cp /etc/claimcode.env /root/env.good; echo 'DATA_KEY=NOT-A-KEY-9f3a' >/etc/claimcode.env; systemctl reset-failed claimcode; systemctl restart claimcode || true; sleep 2
 check 'a bad key stops the start' '! curl -sf --noproxy "*" http://127.0.0.1:3000/healthz'
 check 'and says why without printing it' "journalctl -u claimcode --no-pager | grep -q 'Configuration: DATA_KEY' && ! journalctl -u claimcode --no-pager | grep -q NOT-A-KEY"
 cp /root/env.good /etc/claimcode.env; systemctl reset-failed claimcode; systemctl restart claimcode; wait_ready

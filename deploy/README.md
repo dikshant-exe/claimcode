@@ -3,7 +3,7 @@
 Needs a Linux server with Node 22.24.0 or a later security release, nginx, a domain and a persistent disk.
 These steps have **not** yet been run on a real host.
 
-1. Copy the repository to `/opt/claimcode`. Check that `/usr/bin/node` exists.
+1. Copy the whole repository to `/opt/claimcode` (the server needs `ledger.js` beside `server.js`). Check that `/usr/bin/node` exists.
 2. In `deploy/claimcode.service`, add `PUBLIC_URL=https://your-domain` to the `Environment=` line (it turns HSTS on) and create the data key (below). Then
    `cp deploy/claimcode.service /etc/systemd/system/ && systemctl enable --now claimcode`
 3. Get a certificate (for example with certbot), put your domain and certificate paths in
@@ -20,7 +20,8 @@ These steps have **not** yet been run on a real host.
 - Shares are temporary. Read `docs/BACKUP_AND_RECOVERY.md` before backing anything up.
 - Perimeter, secrets and firewall: `docs/DEPLOYMENT_SECURITY.md`.
 - Update: replace the files and `systemctl restart claimcode`. Requests in flight get 10 seconds to finish.
-- Roll back: put the previous files back. The database stays readable by earlier versions since `aafae36`, but versions without open limits treat limited shares as unlimited until they expire.
+- If it restarted too often to start again (`start-limit-hit`), fix the cause, then `systemctl reset-failed claimcode && systemctl start claimcode`.
+- Roll back: put the previous files back. Earlier versions do not record revocations in the ledger, so do not restore a backup taken while one of them was running. The database stays readable by earlier versions since `aafae36`, but versions without open limits treat limited shares as unlimited until they expire.
 - Set `PUBLIC_URL=https://your-domain` in the service file for the canonical link, social image and sitemap.
 
 ## Before real users
