@@ -10,7 +10,7 @@ check() { if eval "$2" >/dev/null 2>&1; then echo "ok   $1"; else echo "FAIL $1"
 web() { curl -sk --noproxy '*' --resolve "$HOST:443:127.0.0.1" --resolve "$HOST:80:127.0.0.1" "$@"; }
 post() { sleep 0.6; web -H 'Content-Type: application/json' -d "$2" "${@:3}" "https://$HOST/api/$1"; }
 status() { post "$1" "$2" -o /dev/null -w '%{http_code}'; }
-make_share() { post shares "{\"items\":[{\"kind\":\"text\",\"text\":\"REHEARSAL-SECRET\"}]$1}"; }
+make_share() { post shares "{\"items\":[{\"kind\":\"text\",\"text\":\"REHEARSAL-SECRET\"}]${1:-}}"; }
 open_status() { status retrieve "{\"code\":\"$(jq -r .code <<<"$1")\"}"; }
 wait_ready() { for _ in $(seq 100); do curl -sf --noproxy '*' http://127.0.0.1:3000/readyz >/dev/null && return 0; sleep 0.2; done; return 1; }
 DB=/var/lib/claimcode/clipboard.db
