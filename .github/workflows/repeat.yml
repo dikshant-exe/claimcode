@@ -27,7 +27,8 @@ jobs:
         run: |
           failed=0
           for run in 1 2 3 4 5; do
-            DB_PATH="$RUNNER_TEMP/run$run.db" node server.js > "server$run.log" 2>&1 &
+            entry=server.js; [ "$BROWSER_NAME" = webkit ] && entry=test/serve-without-coop.js
+            DB_PATH="$RUNNER_TEMP/run$run.db" node $entry > "server$run.log" 2>&1 &
             server=$!
             sleep 2
             if timeout 600 python test/e2e.py; then echo "RUN $run PASS"; else echo "RUN $run FAIL"; failed=$((failed+1)); fi

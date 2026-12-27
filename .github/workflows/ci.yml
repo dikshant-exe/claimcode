@@ -16,6 +16,9 @@ jobs:
       - run: npm test
       - run: npm install --no-save --no-package-lock typescript@6.0.3 @types/node@22 axe-core@4.11.0
       - run: pip install playwright==1.63.0 zxing-cpp==2.3.0 pillow && playwright install --with-deps ${{ matrix.browser }}
-      - run: npm start & sleep 2; python test/e2e.py
+      # WebKit needs one header left out to load pages reliably: see test/serve-without-coop.js.
+      - run: |
+          if [ "$BROWSER_NAME" = webkit ]; then node test/serve-without-coop.js & else npm start & fi
+          sleep 2; python test/e2e.py
         env:
           BROWSER_NAME: ${{ matrix.browser }}

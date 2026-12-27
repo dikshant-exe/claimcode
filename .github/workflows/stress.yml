@@ -13,20 +13,14 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          # WebKit receives the page and never shows it. Is Cross-Origin-Opener-Policy the trigger, as in
-          # https://bugs.webkit.org/show_bug.cgi?id=327297 ? Same load, with and without the header.
-          - {name: webkit-coop-off-1, browser: webkit, touch: '1', no_coop: '1', loads: '3000'}
-          - {name: webkit-coop-off-2, browser: webkit, touch: '1', no_coop: '1', loads: '3000'}
-          - {name: webkit-coop-off-3, browser: webkit, touch: '1', no_coop: '1', loads: '3000'}
-          - {name: webkit-coop-off-4, browser: webkit, touch: '1', no_coop: '1', loads: '3000'}
-          - {name: webkit-coop-off-5, browser: webkit, touch: '1', no_coop: '1', loads: '3000'}
-          - {name: webkit-coop-off-6, browser: webkit, touch: '1', no_coop: '1', loads: '3000'}
-          - {name: webkit-coop-off-7, browser: webkit, touch: '1', no_coop: '1', loads: '3000'}
-          - {name: webkit-coop-off-8, browser: webkit, touch: '1', no_coop: '1', loads: '3000'}
-          - {name: webkit-coop-on-1, browser: webkit, touch: '1', loads: '3000'}
-          - {name: webkit-coop-on-2, browser: webkit, touch: '1', loads: '3000'}
-          - {name: webkit-coop-on-3, browser: webkit, touch: '1', loads: '3000'}
-          - {name: webkit-coop-on-4, browser: webkit, touch: '1', loads: '3000'}
+          # The two set-ups the browser tests use. These must pass.
+          - {name: firefox-fixed, browser: firefox, ff_pref: '1', loads: '2000'}
+          - {name: webkit-fixed, browser: webkit, touch: '1', no_coop: '1', loads: '3000'}
+          - {name: chromium, browser: chromium, touch: '1', loads: '1000'}
+          # Controls with the fault left in. They show whether a newer browser still needs the workaround.
+          - {name: firefox-control, browser: firefox, loads: '100', control: true}
+          - {name: webkit-control, browser: webkit, touch: '1', loads: '3000', control: true}
+    continue-on-error: ${{ matrix.control == true }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4

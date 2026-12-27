@@ -7,4 +7,15 @@
 
 CI runs the type check, unit and API tests and the browser test in all three engines.
 
+## Page-load timeouts in Firefox and WebKit
+
+Both came from moving a new page to another process because of `Cross-Origin-Opener-Policy: same-origin`.
+
+- Firefox 155: the page loads and runs, but Playwright is never told. About a third of fresh loads in the stress test (Mozilla bug 1706353). The browser tests turn the move off with a Firefox preference.
+- WebKit 26.6 on Linux: the server answers, the browser reads the answer and never shows the page. 13 of 36,000 loads with the header, 0 of 24,000 without it ([WebKit bug 327297](https://bugs.webkit.org/show_bug.cgi?id=327297), open). The browser tests use `test/serve-without-coop.js`. Run that instead of `npm start` for WebKit.
+
+The server still sends the header and `test/ui-api.test.js` checks it. So the Firefox and WebKit page tests do not exercise its effect; Chromium's do.
+
+`test/stress` repeats the page load and records what the driver, the page, the server and the sockets saw. The "Page load stress" and "Repeated browser tests" workflows run it and the whole suite many times.
+
 Not covered by automation: real phones and cameras, Safari on Apple hardware, screen readers, a real host, and PDF rendering (only the hand-off to the browser viewer is checked).
