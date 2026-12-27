@@ -45,7 +45,8 @@ function createApp({db:file=':memory:',now=Date.now,trustProxy=false,quota=500e6
   const tag=(label,v)=>key?mac(key,label+v).toString('hex'):sha(v);
   const addressIds=ip=>[...ring.map(k=>mac(k,'src:'+ip).toString('hex')),sha(ip)];
   const used_=k=>/** @type {any} */(db.prepare('SELECT n FROM limits WHERE k=? AND until>=?').get(tag('limit:',k),now()))?.n||0;
-  const bump=(k,win)=>/** @type {any} */(db.prepare('INSERT INTO limits VALUES(?1,1,?3) ON CONFLICT(k) DO UPDATE SET n=CASE WHEN until<?2 THEN 1 ELSE n+1 END,until=CASE WHEN until<?2 THEN ?3 ELSE until END RETURNING n').get(tag('limit:',k),now(),now()+win)).n;
+  // all(), not get(): get() hands back the row even when saving it then fails, and the attempt would go uncounted.
+  const bump=(k,win)=>/** @type {any} */(db.prepare('INSERT INTO limits VALUES(?1,1,?3) ON CONFLICT(k) DO UPDATE SET n=CASE WHEN until<?2 THEN 1 ELSE n+1 END,until=CASE WHEN until<?2 THEN ?3 ELSE until END RETURNING n').all(tag('limit:',k),now(),now()+win))[0].n;
   let inflight=0,downloads=0;const uploading=new Map(),fetching=new Map();
   // Answers to recent creations, so a retry after a lost reply gets the same share. Memory only, never written to disk.
   const replies=new Map(),KEEP=600000;

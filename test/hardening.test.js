@@ -104,3 +104,10 @@ test('plugins and embedding are blocked by the content security policy',async t=
   const csp=(await fetch(a.url+'/')).headers.get('content-security-policy');
   for(const rule of["default-src 'self'","object-src 'none'","frame-ancestors 'none'","base-uri 'none'"])assert.ok(csp.includes(rule),rule);
   assert.doesNotMatch(csp,/unsafe-/)});
+
+test('an attempt that cannot be counted is not answered as if it had been',async t=>{t.mock.method(console,'error',()=>{});
+  const db=tmp(),a=await start(t,{db});
+  // An open read, as a backup holds, lets the insert run but stops it being committed.
+  const reader=new DatabaseSync(db);reader.exec('BEGIN');reader.prepare('SELECT COUNT(*) FROM shares').get();
+  const r=await a.api('retrieve',{code:'WRONG'});reader.exec('ROLLBACK');reader.close();
+  assert.equal(r.status,500);assert.equal((await a.api('retrieve',{code:'WRONG'})).status,404)});

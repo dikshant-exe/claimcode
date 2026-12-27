@@ -4,10 +4,11 @@ Needs a Linux server with Node 22.24.0 or a later security release, nginx, a dom
 These steps have **not** yet been run on a real host.
 
 1. Copy the repository to `/opt/claimcode`. Check that `/usr/bin/node` exists.
-2. `cp deploy/claimcode.service /etc/systemd/system/ && systemctl enable --now claimcode`
+2. In `deploy/claimcode.service`, add `PUBLIC_URL=https://your-domain` to the `Environment=` line (it turns HSTS on) and create the data key (below). Then
+   `cp deploy/claimcode.service /etc/systemd/system/ && systemctl enable --now claimcode`
 3. Get a certificate (for example with certbot), put your domain and certificate paths in
    `deploy/nginx.conf`, include it from nginx's `http` block and reload.
-4. Check: `curl -I https://your-domain/` returns 200, and port 3000 is not reachable from outside.
+4. Check: `curl -I https://your-domain/` returns 200 with `Strict-Transport-Security`, and port 3000 is not reachable from outside.
 
 ## Before opening it to people
 - Load test on the server, against a throwaway database: `node scripts/load.mjs http://127.0.0.1:3000`

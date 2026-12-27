@@ -6,7 +6,7 @@ No critical or high-severity weakness was found.
 
 | # | Severity | Component | Was already there | Gap | Fix | Test (`test/hardening.test.js` unless said) |
 |---|---|---|---|---|---|---|
-| 1 | Medium | downloads | slot caps, 60 s idle timeout | a slow reader could hold a slot without limit, so two networks could block all downloads (nginx buffering would soften this) | 10-minute total limit | reader who stops reading |
+| 1 | Medium | downloads | slot caps, 60 s idle timeout | a slow reader could hold a slot without limit, so two networks could block all downloads | 10-minute total limit | reader who stops reading |
 | 2 | Medium | keys | AES-256-GCM with `DATA_KEY` | no way to change the key without losing shares | `DATA_KEY_PREVIOUS` | rotated key; storage limit kept |
 | 3 | Medium | recovery | secure delete | no consistent backup, check or restore procedure | `admin.js backup`, `verify` | backup restores; damaged file |
 | 4 | Medium | operations | `/healthz`, error messages | no readiness, request ids, totals or alerts | `/readyz`, structured logs | readiness; failed request; totals |
@@ -19,6 +19,10 @@ No critical or high-severity weakness was found.
 | 11 | Low | perimeter | connection limit | no request-rate limit at the proxy; outgoing traffic unrestricted | nginx limits, systemd IP rules | nginx run by hand |
 | 12 | Low | operator tool | remove by code | no record of use | audit line | operator actions |
 | 13 | Low | documentation | | `.env.example` was referenced but ignored by git | added | |
+| 14 | Medium | rate limits | counters in the database | a failed save (database locked over 2 s) left the attempt uncounted | the request now fails | cannot be counted |
+| 15 | Low | proxy | | nginx could write opened content to temporary files | `proxy_max_temp_file_size 0` | nginx run by hand |
+
+Items 14 and 15 came from a second review pass by a separate agent of the same model.
 
 ## Accepted, not fixed
 | Severity | Finding | Why |

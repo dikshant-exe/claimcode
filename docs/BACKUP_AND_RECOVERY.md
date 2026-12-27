@@ -6,7 +6,7 @@ Shares are meant to disappear. A backup keeps content after it should be gone, a
 ## Back up
     DB_PATH=/var/lib/claimcode/clipboard.db node scripts/admin.js backup /secure/place/claimcode-$(date +%F).db
 
-Safe while the app runs (`VACUUM INTO` writes one consistent snapshot). The file is owner-only and is never overwritten. Do not copy the live file with `cp`. Keep `DATA_KEY` (and any previous keys) somewhere else: without them the sealed shares cannot be opened.
+It can run while the app is running and writes one consistent snapshot (`VACUUM INTO`), but new shares wait for it, and fail if it takes more than 2 seconds. Run it at a quiet time, and `verify` the copy rather than the live file. The file is owner-only and is never overwritten. Do not copy the live file with `cp`. Keep `DATA_KEY` (and any previous keys) somewhere else: without them the sealed shares cannot be opened.
 
 ## Check
     node scripts/admin.js verify /secure/place/claimcode-2026-12-27.db
@@ -14,7 +14,8 @@ Safe while the app runs (`VACUUM INTO` writes one consistent snapshot). The file
 ## Restore
 1. `systemctl stop claimcode`
 2. Move the damaged database aside, including any `-journal` file next to it.
-3. `verify` the backup, then copy it to `DB_PATH`, owned by the service user.
+3. `verify` the backup, copy it to `DB_PATH`, then give it the owner of its folder (the service has no fixed user name):
+   `chown --reference=/var/lib/claimcode /var/lib/claimcode/clipboard.db && chmod 600 /var/lib/claimcode/clipboard.db`
 4. Start with the same keys. Check `/readyz` and open a test share.
 
 The app uses SQLite's rollback journal, not WAL, so that deleted content is not left behind in a log. A `-journal` file after a crash is normal: leave it, SQLite uses it to recover.

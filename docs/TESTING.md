@@ -20,6 +20,4 @@ The server still sends the header and `test/ui-api.test.js` checks it. So the Fi
 
 `test/hardening.test.js` covers key rotation, slow readers, readiness, logs, configuration, backup and restore. After changing test tools run `npm ci` and `npm audit`; Python tools are in `requirements-test.txt`.
 
-`test/hardening.test.js` covers key rotation, slow readers, readiness, logs, configuration, backup and restore. Python test tools are pinned in `requirements-test.txt`; npm ones in `package-lock.json`.
-
 Not covered by automation: real phones and cameras, Safari on Apple hardware, screen readers, a real host, and PDF rendering (only the hand-off to the browser viewer is checked).
