@@ -5,10 +5,17 @@
 // It holds row ids (hashes) and expiry times. No codes, content, keys or addresses.
 const fs=require('node:fs'),path=require('node:path'),crypto=require('node:crypto');
 
+/** The real location, following links, also for a file that does not exist yet. */
+function canonical(file){
+  const full=path.resolve(file);
+  try{return fs.realpathSync(full)}catch{try{return path.join(fs.realpathSync(path.dirname(full)),path.basename(full))}catch{return full}}
+}
+const isLink=file=>{try{return fs.lstatSync(file).isSymbolicLink()}catch{return false}};
 const flushFolder=file=>{let d;try{d=fs.openSync(path.dirname(path.resolve(file)),'r');fs.fsyncSync(d)}catch{/* not supported everywhere */}finally{if(d!==undefined)fs.closeSync(d)}};
 /** Replaces the file in one step, so a crash leaves the old one or the new one. */
-function write(file,id,seq,events){
-  const next=file+'.new',d=fs.openSync(next,'w',0o600);
+function write(link,id,seq,events){
+  // Through a link, so that a ledger kept on another volume stays there.
+  const file=canonical(link),next=file+'.new',d=fs.openSync(next,'w',0o600);
   try{fs.writeFileSync(d,[{ledger:id,seq},...events].map(e=>JSON.stringify(e)+'\n').join(''));fs.fsyncSync(d)}finally{fs.closeSync(d)}
   fs.renameSync(next,file);flushFolder(file);
 }
@@ -56,6 +63,31 @@ const setMeta=(db,k,v)=>meta(db,k)===String(v)||db.prepare('INSERT INTO meta VAL
 const tables=db=>db.exec('CREATE TABLE IF NOT EXISTS meta(k TEXT PRIMARY KEY,v TEXT);CREATE TABLE IF NOT EXISTS held(id TEXT PRIMARY KEY)');
 const transaction=(db,work)=>{db.exec('BEGIN IMMEDIATE');try{const out=work();db.exec('COMMIT');return out}catch(e){try{db.exec('ROLLBACK')}catch{/* already rolled back */}throw e}};
 
+/** The ledger's identity and latest number, from its first and last lines. */
+function tip(file){
+  const d=fs.openSync(file,'r');
+  try{
+    const size=fs.fstatSync(d).size,some=(from,length)=>{const b=Buffer.alloc(length);return b.subarray(0,fs.readSync(d,b,0,length,from)).toString().split('\n')};
+    const parse=line=>{try{return JSON.parse(line)}catch{return null}};
+    const head=parse(some(0,Math.min(size,256))[0]);let seq=head?.seq||0;
+    for(const line of some(Math.max(0,size-4096),Math.min(size,4096)))seq=Math.max(seq,parse(line)?.n||0);
+    return{id:head?.ledger,seq};
+  }finally{fs.closeSync(d)}
+}
+/**
+ * Throws unless the file is still the ledger this database was started with, and no older than it. Asked
+ * before every change, so that a file swapped while running, or a wrong path given to the operator tool,
+ * cannot take an entry and then be thrown away.
+ */
+function check(db,file){
+  const id=meta(db,'ledger'),at=meta(db,'ledger_path');
+  if(!id)throw Error('This database has no ledger yet. Start the server once before changing shares.');
+  if(at&&canonical(at)!==canonical(file))throw Error('This database records its ledger at '+at+', not '+file+'.');
+  const found=tip(file);
+  if(found.id!==id)throw Error('The ledger belongs to another database.');
+  if(found.seq<Number(meta(db,'seq')||0))throw Error('The ledger is older than the database.');
+}
+
 /**
  * Runs `change` in a write transaction. It returns the invalidations it made, as {id, x: expires, left?},
  * and they are on disk in the ledger before the transaction is committed and so before anyone is answered.
@@ -65,7 +97,7 @@ function invalidate(db,file,change){
   db.exec('BEGIN IMMEDIATE');let written='';
   try{
     const events=change();
-    if(events.length&&file&&meta(db,'ledger')){const n=Number(meta(db,'seq'))+1,tag=crypto.randomBytes(6).toString('hex');setMeta(db,'seq',n);append(file,events.map(e=>({n,t:tag,...e})));written=tag}
+    if(events.length&&file){check(db,file);const n=Number(meta(db,'seq'))+1,tag=crypto.randomBytes(6).toString('hex');setMeta(db,'seq',n);append(file,events.map(e=>({n,t:tag,...e})));written=tag}
     db.exec('COMMIT');
   }catch(e){
     // The change did not happen, so the next start must not apply it.
@@ -77,8 +109,9 @@ function invalidate(db,file,change){
 function reconcile(db,file){
   tables(db);
   // A second process started with another LEDGER_PATH must not take the database away from the running one.
-  const here=path.resolve(file),before=meta(db,'ledger_path');
-  if(before&&before!==here&&!fs.existsSync(here)&&fs.existsSync(before))throw Error('Configuration: this database records its ledger at '+before+'. Set LEDGER_PATH to it, or move that file to '+here+'.');
+  if(isLink(file)&&!fs.existsSync(file))throw Error('Configuration: '+file+' is a link to a ledger that is not there. Mount its volume; if the ledger is lost, remove the link.');
+  const here=canonical(file),before=meta(db,'ledger_path');
+  if(before&&canonical(before)!==here&&fs.existsSync(before))throw Error('Configuration: this database records its ledger at '+before+'. Set LEDGER_PATH to it, or move (not copy) that file to '+here+'.');
   return transaction(db,()=>{
     const found=read(file),mine=meta(db,'ledger'),seq=Number(meta(db,'seq')||0);
     for(const e of found?.events||[]){
@@ -113,7 +146,7 @@ function reconcile(db,file){
  * that ran ahead). Holding the write lock keeps other writers out meanwhile.
  */
 function prune(db,file,now){
-  transaction(db,()=>{const found=read(file);if(found&&!found.damaged)write(file,found.id,found.seq,compact(found.events).filter(e=>e.x>now-7*864e5))});
+  transaction(db,()=>{check(db,file);const found=read(file);if(found&&!found.damaged)write(file,found.id,found.seq,compact(found.events).filter(e=>e.x>now-7*864e5))});
 }
 
-module.exports={reconcile,invalidate,prune,read,tables};
+module.exports={reconcile,invalidate,prune,read,tables,check,canonical};

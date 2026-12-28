@@ -102,9 +102,9 @@ test('the ledger holds no codes, keys or content',async t=>{const x=await scenar
   assert.doesNotMatch(text,/still mine|10\.0\./)});
 
 test('a server killed outright right after revoking keeps the revocation through a restore',async t=>{const db=tmp();
-  const {spawn}=require('node:child_process');const child=spawn(process.execPath,[path.join(__dirname,'../server.js')],{env:{...process.env,PORT:'3999',HOST:'127.0.0.1',DB_PATH:db}});t.after(()=>child.kill('SIGKILL'));
+  const {spawn}=require('node:child_process'),port=21000+process.pid%9000;const child=spawn(process.execPath,[path.join(__dirname,'../server.js')],{env:{...process.env,PORT:String(port),HOST:'127.0.0.1',DB_PATH:db}});t.after(()=>child.kill('SIGKILL'));
   await new Promise(r=>child.stdout.once('data',r));
-  const api=async(p,b)=>(await fetch('http://127.0.0.1:3999/api/'+p,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(b)})).json();
+  const api=async(p,b)=>(await fetch(`http://127.0.0.1:${port}/api/${p}`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(b)})).json();
   const c=await api('shares',{items});assert.ok(c.code);copy(db,db+'.old');assert.equal((await api('revoke',c)).ok,true);
   child.kill('SIGKILL');await new Promise(r=>child.once('exit',r));copy(db+'.old',db);
   const a=await start(t,{db});assert.equal(await a.status(c),404)});
@@ -153,3 +153,50 @@ test('the server compacts a large ledger by itself, keeping what still matters',
   a=await start(t,{db,sweepMs:20});await new Promise(r=>setTimeout(r,300));await a.stop();
   assert.ok(fs.statSync(db+'.ledger').size<1000);assert.equal(ledger.read(db+'.ledger').events.find(e=>e.id==='many').left,1);
   copy(db+'.old',db);a=await start(t,{db});assert.equal(await a.status(c),404)});
+
+test('a ledger swapped for an older one while running is refused, not written to',async t=>{quiet(t);const db=tmp();const a=await start(t,{db});
+  const one=await a.api('shares',{items}),two=await a.api('shares',{items});copy(db+'.ledger',db+'.earlier');
+  assert.equal((await a.api('revoke',one)).status,200);copy(db+'.ledger',db+'.current');copy(db+'.earlier',db+'.ledger');
+  const ready=async()=>(await fetch(`http://127.0.0.1:${a.s.address().port}/readyz`)).status;
+  assert.equal((await a.api('revoke',two)).status,500);assert.equal(await ready(),503);assert.equal(await a.status(two),200);
+  assert.equal(ledger.read(db+'.ledger').events.length,0);
+  copy(db+'.current',db+'.ledger');assert.equal(await ready(),200);assert.equal((await a.api('revoke',two)).status,200)});
+
+test('the operator tool refuses a ledger the database does not record',async t=>{const db=tmp();const a=await start(t,{db});
+  const c=await a.api('shares',{items});copy(db+'.ledger',db+'.copy');
+  assert.throws(()=>execFileSync(process.execPath,[ADMIN,'remove',c.code],{env:{...process.env,DB_PATH:db,LEDGER_PATH:db+'.copy'},stdio:'pipe'}),/records its ledger/);
+  assert.equal(await a.status(c),200);assert.equal(ledger.read(db+'.copy').events.length,0)});
+
+test('the operator tool will not remove from a database that has no ledger yet',async t=>{const db=tmp();const a=await start(t,{db});
+  const c=await a.api('shares',{items});await a.stop();const d=new DatabaseSync(db);d.exec('DROP TABLE meta');d.close();
+  assert.throws(()=>admin(db,'remove',c.code),/Start the server once/);
+  const e=new DatabaseSync(db);assert.equal(e.prepare('SELECT COUNT(*) c FROM shares').get().c,1);e.close()});
+
+test('a removal made while an older copy is in place still applies to the newer one',async t=>{const db=tmp();let a=await start(t,{db});
+  await a.stop();copy(db,db+'.older');a=await start(t,{db});const c=await a.api('shares',{items});await a.stop();copy(db,db+'.newer');
+  copy(db+'.older',db);assert.throws(()=>admin(db,'remove',c.code),e=>/recorded/.test(String(e.stdout)));copy(db+'.newer',db);
+  a=await start(t,{db});assert.equal(await a.status(c),404)});
+
+test('a ledger reached through a link stays where it is, and a broken link stops the start',async t=>{const db=tmp(),away=path.dirname(tmp())+'/away.ledger',link=db+'.ledger';
+  fs.symlinkSync(away,link);assert.throws(()=>createApp({db}),/link to a ledger that is not there/);assert.ok(fs.lstatSync(link).isSymbolicLink());
+  fs.rmSync(link);let a=await start(t,{db});await a.stop();fs.renameSync(link,away);fs.symlinkSync(away,link);
+  a=await start(t,{db});const c=await a.api('shares',{items});assert.equal((await a.api('revoke',c)).status,200);
+  const d=new DatabaseSync(db);ledger.prune(d,link,Date.now());d.close();
+  assert.ok(fs.lstatSync(link).isSymbolicLink());assert.equal(ledger.read(away).events.length,1)});
+
+test('a copy of the ledger does not let a second server take the database over',async t=>{const db=tmp();const a=await start(t,{db});
+  const c=await a.api('shares',{items});copy(db+'.ledger',db+'.copy');
+  assert.throws(()=>createApp({db,ledger:db+'.copy'}),/records its ledger at/);assert.equal((await a.api('revoke',c)).status,200)});
+
+test('entries are kept for a week past expiry, in case the clock ran ahead',async t=>{const db=tmp();let at=Date.now();const a=await start(t,{db,now:()=>at});
+  const c=await a.api('shares',{items,minutes:10});await a.api('revoke',c);await a.stop();
+  const d=new DatabaseSync(db),left=days=>{ledger.prune(d,db+'.ledger',at+days*864e5);return ledger.read(db+'.ledger').events.length};
+  assert.equal(left(6),1);assert.equal(left(8),0);d.close()});
+
+test('a replacement ledger keeps the entries that could still be read',async t=>{quiet(t);const x=await scenario(t),before=ledger.read(x.db+'.ledger').events.map(e=>e.id);
+  fs.appendFileSync(x.db+'.ledger','not json\n');await x.start();
+  const after=ledger.read(x.db+'.ledger');assert.equal(after.damaged,false);assert.deepEqual(after.events.map(e=>e.id).sort(),[...new Set(before)].sort())});
+
+test('a full ledger volume stops new shares although the database volume has room',async t=>{quiet(t);const db=tmp(),volume=path.dirname(tmp());
+  const real=fs.statfsSync;t.mock.method(fs,'statfsSync',p=>p===volume?{bavail:1,bsize:4096}:real(p));
+  const a=await start(t,{db,ledger:volume+'/shares.ledger',minFree:1e6});assert.equal((await a.api('shares',{items})).status,507)});

@@ -33,6 +33,23 @@ Items 14 and 15 came from a second review pass by a separate agent of the same m
 
 A separate agent of the same model then tried to break items 16 and 17 and found, among others: a damaged ledger plus a pre-ledger backup could still serve revoked shares; a half-finished write could damage the ledger and hold every share; the ledger could grow large and stall requests; and a second process with another `LEDGER_PATH` could take the database over. These are fixed, each with a test in `test/restore.test.js`, and several weak assertions in the drills and rehearsal were tightened.
 
+## Third round: second review of the ledger (28 December)
+A new agent of the same model, given the code and not the earlier conclusions, reviewed it again. This is a second pass, not an independent audit.
+
+| # | Severity | Gap | Fix |
+|---|---|---|---|
+| 19 | Medium-high | the operator tool, given a wrong `LEDGER_PATH`, said "Removed." and a restore brought the share back | path, identity and age of the ledger are checked before every change |
+| 20 | Medium | a ledger swapped for a stale copy while running went unnoticed | same check; `/readyz` answers 503 |
+| 21 | Medium | compaction replaced a linked ledger with a local file | written through the link; a broken link stops the start |
+| 22 | Medium | the separate-volume advice did not work with the service's changing user | documented with `StateDirectory`; in the rehearsal |
+| 23 | Low | the operator tool removed without recording before the first start, or when the share was absent | refuses in the first case, records in the second |
+| 24 | Low | `/readyz` passed with a directory where the ledger should be | fixed |
+| 25 | Low | (found while fixing) free space was not checked on the ledger's volume | checked on both |
+
+Accepted: a crash between recording a single open and saving it loses that share; a sender's revoke against an older database that lacks the share records nothing.
+
+The reviewer also removed parts of the code to see whether tests noticed. Tests were added for the pruning margin and for entries kept in a replacement ledger. Still not covered by any test: the flush to disk, the write-then-rename replacement and the copy kept for inspection.
+
 CodeQL (JavaScript and TypeScript; Python is not scanned) reported 0 findings on commit `daa8c3a`. Encryption-key rotation, request limits, proxy address handling, blocked outgoing traffic and log privacy were checked again: see `scripts/reliability.mjs` and `docs/REHEARSAL.md`. There are no sessions or cookies; the only long-lived token is the 192-bit revoke key in the sender's browser, stored hashed on the server.
 
 ## Accepted, not fixed

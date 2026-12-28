@@ -12,7 +12,7 @@ The server keeps a ledger (`<DB_PATH>.ledger`, or `LEDGER_PATH`) of revoked, rem
 | Ledger missing, damaged, older than the database, or from another server | all shares are held |
 | Backup from before the ledger existed, ledger with history present | all shares are held |
 
-Held shares are not lost: they answer as not found, their senders can still revoke them, and they expire as usual. The log shows `restore_hold` and `stats` raises `shares_held`. With the service's environment:
+Held shares are not lost: they answer as not found, their senders can still revoke them, and they expire as usual. The server log shows `restore_hold`, and its five-minute `stats` line raises `shares_held`. With the service's environment:
 
     node scripts/admin.js held       # how many
     node scripts/admin.js release    # serve them, including any revoked or opened since the backup
@@ -21,10 +21,27 @@ Held shares are not lost: they answer as not found, their senders can still revo
 `release` cannot know which of them were revoked. Use it only if serving those again is acceptable.
 
 ### What this cannot detect
-- A snapshot of the whole disk or machine takes the database and ledger back together. Put `LEDGER_PATH` on a volume that is not rolled back with the data (and add it to `ReadWritePaths` in the service file). After such a rollback, delete the ledger before starting, so everything is held.
+- A snapshot of the whole disk or machine takes the database and ledger back together. Keep the ledger on a volume that is not rolled back with the data (below). After such a rollback without one, delete the ledger before starting, so everything is held.
+- A sender who tries to revoke while an older database is in place, one that does not have the share yet, is told "not found" and nothing is recorded. `admin.js remove` does record it.
 - Versions from before the ledger do not write to it.
 - A pre-ledger backup restored onto a server whose ledger has no history is served as it is.
 - Rate-limit counters go back with the database.
+
+## Ledger on its own volume
+The service runs under a user that systemd picks, so the folder must be one systemd manages. Mount the volume at `/var/lib/private/claimcode-ledger` (add it to `/etc/fstab`), then create `/etc/systemd/system/claimcode.service.d/ledger.conf`:
+
+    [Unit]
+    RequiresMountsFor=/var/lib/private/claimcode-ledger
+    [Service]
+    StateDirectory=claimcode-ledger
+    Environment=LEDGER_PATH=/var/lib/claimcode-ledger/shares.ledger
+
+Stop the service, **move** (do not copy) `clipboard.db.ledger` to `shares.ledger` on the volume, then `systemctl daemon-reload && systemctl start claimcode`. `RequiresMountsFor` keeps the service from starting without the volume.
+
+## Checks on the ledger
+The database remembers where its ledger is. The server refuses to start if it is given another path while that file still exists, or if the path is a link to nothing. Before every change it checks that the file is still that ledger and no older than the database; if not, revoking and single opens answer 500 and `/readyz` 503.
+
+One case loses a share that was never delivered: a crash after a single-open share was written to the ledger but before the database saved. It is then gone at the next start. The alternative order could open it twice.
 
 ## Back up
     DB_PATH=/var/lib/claimcode/clipboard.db node scripts/admin.js backup /secure/place/claimcode-$(date +%F).db

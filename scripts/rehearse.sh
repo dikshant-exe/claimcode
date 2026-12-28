@@ -86,6 +86,30 @@ logs; check 'the hold is logged' 'grep -q restore_hold /root/journal.txt'
 admin release
 check 'the operator can release them' "[ $(open_status "$kept") = 200 ]"
 
+echo '== ledger on its own volume, as documented'
+systemctl stop claimcode
+mkdir -p /var/lib/private/claimcode-ledger && mount -t tmpfs -o size=200m,mode=700 tmpfs /var/lib/private/claimcode-ledger
+mkdir -p /etc/systemd/system/claimcode.service.d
+cat >/etc/systemd/system/claimcode.service.d/ledger.conf <<'CONF'
+[Unit]
+RequiresMountsFor=/var/lib/private/claimcode-ledger
+[Service]
+StateDirectory=claimcode-ledger
+Environment=LEDGER_PATH=/var/lib/claimcode-ledger/shares.ledger
+CONF
+mv $DB.ledger /var/lib/private/claimcode-ledger/shares.ledger
+systemctl daemon-reload && systemctl start claimcode
+check 'starts with the ledger moved' 'wait_ready'
+LEDGER=/var/lib/claimcode-ledger/shares.ledger
+check 'the ledger is on the other volume' "[ \"\$(stat -L -c %d $LEDGER)\" != \"\$(stat -L -c %d $DB)\" ]"
+moved=$(make_share)
+admin backup /root/volume.db >/dev/null
+check 'revoke writes there' "[ $(status revoke "$moved") = 200 ]"
+systemctl stop claimcode; cp /root/volume.db $DB; chown --reference=/var/lib/claimcode $DB; chmod 600 $DB; systemctl start claimcode; wait_ready
+check 'after restore, it stays revoked' "[ $(open_status "$moved") = 404 ]"
+check 'and nothing is held' "admin held | grep -q '^0 '"
+check 'the operator tool finds the ledger by itself' "admin remove $(jq -r .code <<<"$kept")x 2>&1 | grep -q recorded"
+
 echo '== bad configuration and logs'
 cp /etc/claimcode.env /root/env.good; echo 'DATA_KEY=NOT-A-KEY-9f3a' >/etc/claimcode.env; systemctl reset-failed claimcode; systemctl restart claimcode || true; sleep 2
 check 'a bad key stops the start' '! curl -sf --noproxy "*" http://127.0.0.1:3000/healthz'

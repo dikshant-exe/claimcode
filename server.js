@@ -68,11 +68,13 @@ function createApp({db:file=':memory:',now=Date.now,trustProxy=false,quota=500e6
     const alerts=[...(r.bytes>=quota*.8||r.shares>=maxShares*.8?['storage_above_80_percent']:[]),...(free!==null&&free<minFree?['disk_low']:[]),...(counts.failed?['request_failures']:[]),...(counts.cleanup_failures?['cleanup_failures']:[]),...(held()?['shares_held']:[])];
     return{...counts,shares:r.shares,stored_bytes:r.bytes,free_disk_bytes:free,alerts};
   };
-  const freeBytes=()=>{if(file===':memory:')return null;try{const f=fs.statfsSync(path.dirname(path.resolve(file)));return f.bavail*f.bsize}catch{return null}};
+  const freeBytes=()=>{if(file===':memory:')return null;try{
+    // The ledger may be on its own volume, and revoking needs room there too.
+    return Math.min(...[file,...(journal?[ledger.canonical(journal)]:[])].map(p=>{const f=fs.statfsSync(path.dirname(path.resolve(p)));return f.bavail*f.bsize}))}catch{return null}};
   const report=statsMs?setInterval(()=>{try{const s=snapshot();counts=fresh();log(s.alerts.length?'warn':'info','stats',s)}catch(e){log('error','stats_failed',{error:e.message})}},statsMs):null;
   report?.unref();
   // Ready means able to take a new share: the database accepts a write and the disk has room.
-  const ready=()=>{try{db.exec('BEGIN IMMEDIATE');db.exec('ROLLBACK');if(journal)fs.accessSync(journal,fs.constants.W_OK)}catch{return false}const free=freeBytes();return free===null||free>=minFree};
+  const ready=()=>{try{db.exec('BEGIN IMMEDIATE');db.exec('ROLLBACK');if(journal){ledger.check(db,journal);if(!fs.statSync(journal).isFile())throw 503;fs.accessSync(journal,fs.constants.W_OK)}}catch{return false}const free=freeBytes();return free===null||free>=minFree};
   const ROUTES=['/api/shares','/api/retrieve','/api/revoke','/api/status'];
   const sweep=()=>{try{if(db.prepare('DELETE FROM shares WHERE expires<=?').run(now()).changes)db.exec('DELETE FROM views WHERE id NOT IN (SELECT id FROM shares);DELETE FROM held WHERE id NOT IN (SELECT id FROM shares)')}catch(e){failed(e)}
     try{db.prepare('DELETE FROM limits WHERE until<?').run(now())}catch(e){failed(e)}};

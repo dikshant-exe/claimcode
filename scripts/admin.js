@@ -48,9 +48,11 @@ try{
     let removed=0;
     invalidate(db,ledgerFile,()=>codeIds(code,...keyRing(process.env.DATA_KEY,process.env.DATA_KEY_PREVIOUS)).flatMap(id=>{
       const x=/** @type {any} */(db.prepare('DELETE FROM shares WHERE id=? RETURNING expires').all(id)[0])?.expires;
-      if(x===undefined)return[];db.prepare('DELETE FROM views WHERE id=?').run(id);db.prepare('DELETE FROM held WHERE id=?').run(id);removed++;return[{id,x}]}));
+      db.prepare('DELETE FROM views WHERE id=?').run(id);db.prepare('DELETE FROM held WHERE id=?').run(id);if(x!==undefined)removed++;
+      // Recorded even when this database does not have it: an older or newer copy of it might.
+      return[{id,x:x??Date.now()+7*864e5}]}));
     audit('remove',removed?'removed':'not found');
-    console.log(removed?'Removed.':'No share has that code. Check DATA_KEY matches the running server.');
+    console.log(removed?'Removed.':'No share has that code here; recorded, so a restored copy cannot serve it. Check DATA_KEY matches the running server.');
     process.exitCode=removed?0:1;
   }
 }catch(e){console.error(e.message);process.exitCode=1}

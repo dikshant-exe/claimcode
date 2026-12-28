@@ -30,7 +30,12 @@ Revocations and used-up opens are also written to a ledger outside the database 
 - Limits are per IPv4 address or IPv6 /64. `X-Forwarded-For` is read only with `TRUST_PROXY=1`, and only its last entry.
 - Every reply carries CSP (`object-src 'none'`, no inline script), `nosniff`, `no-referrer`, frame denial, COOP, CORP, a permissions policy and a request id. HSTS when `PUBLIC_URL` is https.
 
-COOP is kept in production. WebKit browser tests leave it out because of an engine fault (docs/TESTING.md).
+### Decision: keep `Cross-Origin-Opener-Policy: same-origin` (28 December 2026)
+It stops another site that opens Claimcode in a window from keeping a handle to it, which it could use to send that window to a look-alike page or to probe it. `frame-ancestors` does not cover windows.
+
+The cost: in Linux WebKit (WebKitGTK and WPE) a new page with this header sometimes never shows: 13 of 36,000 loads in our stress test ([WebKit bug 327297](https://bugs.webkit.org/show_bug.cgi?id=327297), still open, no developer reply). Chromium and Firefox users are not affected by it. Safari on Apple devices has **not** been tested. `same-origin-allow-popups` was not tested as an alternative.
+
+The header stays because the protection applies to every visitor and the fault to a rare load in a little-used engine. Revisit if Safari on Apple hardware shows it, or if users report blank pages. Removing it is one entry in the `writeHead` call in `server.js`; the test in `test/ui-api.test.js` would have to change with it, on purpose.
 
 ## Logs
 Request failures (id, known route name, status, time), cleanup failures, disk-full events and five-minute totals. Never content, codes, passwords, keys, addresses or unknown request paths. Operator actions go to `<DB_PATH>.audit.log`.

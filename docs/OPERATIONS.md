@@ -4,7 +4,7 @@
 | Address | Means | Use for |
 |---|---|---|
 | `/healthz` | process answers and can read the database | restart decisions, uptime monitor |
-| `/readyz` | database and ledger accept writes and at least 100 MB of disk is free | taking it in or out of service; alert. nginx allows it from the machine only |
+| `/readyz` | database accepts a write, the ledger is the right one and writable, and at least 100 MB is free on both their disks | taking it in or out of service; alert. nginx allows it from the machine only |
 
 The only dependency is the database file. A start with an invalid setting stops with a message.
 
@@ -28,7 +28,8 @@ New shares are refused (507) when less than `MIN_FREE_MB` (default 100) would be
 One background task: every minute (and before each POST) delete expired shares and counters. Deleting twice is harmless, and it only touches rows past their expiry. Expired shares are never served, even if deletion fails. Shares live 10 minutes to 7 days; counters at most 15 minutes. Deleted content is overwritten (`secure_delete`) and space returned. No archive is kept.
 
 ## Incidents
-- **Abusive share:** `node scripts/admin.js remove <code or link>` with the service's `DB_PATH` and keys.
+- **Abusive share:** `node scripts/admin.js remove <code or link>` with the service's `DB_PATH` and keys. It is recorded even if the database does not have the share.
+- **Revoking answers 500, `/readyz` 503:** the journal says why. If the ledger was replaced, put the right one back; if it is lost, restart, and shares are held.
 - **Flood:** block at the edge or nginx; watch `limited` and `busy`.
 - **Leaked `DATA_KEY`:** rotate (security architecture). If the database may be copied too, assume its content is read.
 - **Compromised host:** take it offline, rebuild from the repository, new key, empty database, tell users.

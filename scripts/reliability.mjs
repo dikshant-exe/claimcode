@@ -113,7 +113,28 @@ const rss = () => Math.round(Number(/VmRSS:\s+(\d+)/.exec(readFileSync(`/proc/${
   await stop();
 }
 
-// 6. A genuinely full disk.
+// 6. The most memory a few clients can make it hold: every download slot taken by readers that do not read,
+//    with full-size uploads and more downloads arriving on top.
+{
+  await start(path.join(dir, 'memory.db'));
+  const big = [];
+  for (let i = 0; i < 12; i++) big.push(await api('shares', file(9.9)));
+  let peak = rss(); const watch = setInterval(() => { peak = Math.max(peak, rss()); }, 20);
+  const stalled = await Promise.all(big.slice(0, 8).map(s => new Promise(done => {
+    const body = JSON.stringify({ code: s.code }), c = net.connect(port, '127.0.0.1', () => c.write(`POST /api/retrieve HTTP/1.1\r\nHost: x\r\nContent-Type: application/json\r\nx-forwarded-for: ${ip()}\r\nContent-Length: ${body.length}\r\n\r\n${body}`));
+    c.once('data', d => { c.pause(); done({ c, status: d.toString().split(' ')[1] }); });
+  })));
+  const uploads = await Promise.all(Array.from({ length: 4 }, () => api('shares', file(9.9)).then(r => r.status)));
+  const extra = await Promise.all(big.slice(8).map(s => api('retrieve', s).then(r => r.status)));
+  const small = await api('shares', text('still here'));
+  await new Promise(r => setTimeout(r, 2000)); clearInterval(watch);
+  check('stalled downloads hold only their slots', stalled.every(s => s.status === '200') && extra.every(s => s === 503) && small.status === 201 && peak < 1024,
+    `uploads ${uploads.join(' ')}, extra downloads ${extra.join(' ')}, peak memory ${peak} MB`);
+  for (const s of stalled) s.c.destroy();
+  await stop();
+}
+
+// 7. A genuinely full disk.
 if (process.env.FULL_DISK_DIR) {
   const db = path.join(mkdtempSync(path.join(process.env.FULL_DISK_DIR, 'run-')), 'full.db'); await start(db);
   const first = await api('shares', file(1)); let last;

@@ -27,6 +27,7 @@ Claimcode has no accounts, sessions, cookies or web administration. A share code
 | Stolen `DATA_KEY` | rotate it (see security architecture) | it cannot re-protect copies already taken |
 | Restored backup | invalidation ledger applied at start; shares held when it cannot cover the database | a rollback of the whole disk reverts both; `release` is the operator's choice |
 | Supply chain | no runtime packages; test tools and actions pinned; vendored QR library checked by hash | CI trusts GitHub, npm, PyPI and browser downloads |
+| Another site holding a window it opened | `Cross-Origin-Opener-Policy: same-origin` | a rare blank page in Linux WebKit |
 | Shared device | one-time and password shares stay out of the library; clear actions | history, library and draft are readable in that browser |
 | Operator | none | not end-to-end encrypted |
 
