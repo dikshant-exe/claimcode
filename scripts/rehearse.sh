@@ -108,7 +108,7 @@ check 'revoke writes there' "[ $(status revoke "$moved") = 200 ]"
 systemctl stop claimcode; cp /root/volume.db $DB; chown --reference=/var/lib/claimcode $DB; chmod 600 $DB; systemctl reset-failed claimcode; systemctl start claimcode; wait_ready
 check 'after restore, it stays revoked' "[ $(open_status "$moved") = 404 ]"
 check 'and nothing is held' "admin held | grep -q '^0 '"
-check 'the operator tool finds the ledger by itself' "admin remove $(jq -r .code <<<"$kept")x 2>&1 | grep -q recorded"
+check 'the operator tool finds the ledger by itself' "{ admin remove $(jq -r .code <<<"$kept")x 2>&1 || true; } | grep -q recorded"
 
 echo '== bad configuration and logs'
 cp /etc/claimcode.env /root/env.good; echo 'DATA_KEY=NOT-A-KEY-9f3a' >/etc/claimcode.env; systemctl reset-failed claimcode; systemctl restart claimcode || true; sleep 2
