@@ -39,11 +39,14 @@ const rss = () => Math.round(Number(/VmRSS:\s+(\d+)/.exec(readFileSync(`/proc/${
   await stop(); copyFileSync(db, db + '.old');
   for (let round = 0; round < 10; round++) {
     await start(db);
+    let acknowledged; const oneRevoked = new Promise(r => { acknowledged = r; });
     const work = [
       ...Array.from({ length: 30 }, () => api('shares', text('x'.repeat(2000))).then(r => r.status === 201 && saved.push(r)).catch(() => {})),
-      ...doomed.slice(round * 10, round * 10 + 10).map(s => api('revoke', s).then(r => r.status === 200 && revoked.push(s)).catch(() => {})),
+      ...doomed.slice(round * 10, round * 10 + 10).map(s => api('revoke', s).then(r => { if (r.status === 200) { revoked.push(s); acknowledged(); } }).catch(() => {})),
     ];
-    await new Promise(r => setTimeout(r, 10 + round * 9));
+    // Kill at a different moment each round, but only once there is an acknowledged revoke to lose.
+    await Promise.race([oneRevoked, new Promise(r => setTimeout(r, 10000))]);
+    await new Promise(r => setTimeout(r, round * 5));
     await stop('SIGKILL'); await Promise.all(work);
   }
   await start(db);
@@ -51,7 +54,7 @@ const rss = () => Math.round(Number(/VmRSS:\s+(\d+)/.exec(readFileSync(`/proc/${
   check('kill -9 during writes', saved.length > 0 && lost === 0, `${saved.length} acknowledged shares, ${lost} lost; ${verify(db)}`);
   await stop(); copyFileSync(db + '.old', db); await start(db);
   let back = 0; for (const s of revoked) if ((await api('retrieve', s)).status !== 404) back++;
-  check('revocations acknowledged before a kill survive a restore', revoked.length > 0 && back === 0, `${revoked.length} revoked, ${back} came back`);
+  check('revocations acknowledged before a kill survive a restore', revoked.length >= 10 && back === 0, `${revoked.length} revoked, ${back} came back`);
   await stop();
 }
 
