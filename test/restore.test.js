@@ -208,24 +208,25 @@ test('zero bytes left at the end by a power cut are dropped without holding anyt
 test('an emptied ledger holds the shares',async t=>{quiet(t);const x=await scenario(t);x.restore();fs.truncateSync(x.db+'.ledger',0);
   const a=await x.start();assert.equal(await a.status(x.kept),404);assert.equal(await a.status(x.revoked),404)});
 
-/** A backup, then newer data, then a process killed inside a large transaction: a journal is left behind. */
-async function crashedDatabase(t){const db=tmp();let a=await start(t,{db});
-  const shares=[];for(let i=0;i<12;i++)shares.push(await a.api('shares',{items:[{kind:'text',text:'a'.repeat(30000)}]}));
-  admin(db,'backup',db+'.backup');for(let i=0;i<30;i++)await a.api('shares',{items:[{kind:'text',text:'b'.repeat(30000)}]});await a.stop();
-  require('node:child_process').spawnSync(process.execPath,['-e',`const d=new (require('node:sqlite').DatabaseSync)(${JSON.stringify(db)});d.exec('PRAGMA cache_size=1');d.exec('BEGIN');d.exec("UPDATE shares SET items=replace(items,'a','c')");process.kill(process.pid,'SIGKILL')`]);
-  assert.ok(fs.statSync(db+'-journal').size>0,'a journal was left');return{db,shares}}
+/**
+ * A backup of a stopped server, then newer data, then a process killed inside a large transaction, which
+ * leaves a journal. The rows are small and overwritten so that the journal's pages collide with the copy's.
+ */
+async function crashedDatabase(t){const db=tmp();const a=await start(t,{db});await a.stop();
+  const fill=(n,ch)=>{const d=new DatabaseSync(db),put=d.prepare("INSERT OR REPLACE INTO shares VALUES(?,?,?,NULL,NULL,0,'','')");
+    d.exec('BEGIN');for(let i=0;i<n;i++)put.run('row'+i,JSON.stringify([{kind:'text',text:ch.repeat(3000)}]),Date.now()+864e5);d.exec('COMMIT');d.close()};
+  fill(100,'a');copy(db,db+'.backup');fill(300,'b');
+  require('node:child_process').spawnSync(process.execPath,['-e',`const d=new (require('node:sqlite').DatabaseSync)(${JSON.stringify(db)});d.exec('PRAGMA cache_size=1');d.exec('BEGIN');d.exec("UPDATE shares SET items=replace(items,'b','c')");process.kill(process.pid,'SIGKILL')`]);
+  assert.ok(fs.statSync(db+'-journal').size>0,'a journal was left');return{db}}
 
-test('a backup copied into place by hand beside a leftover journal does not arrive as it was',async t=>{const x=await crashedDatabase(t);
-  fs.copyFileSync(x.db+'.backup',x.db);
-  // Depending on what the journal holds, the copy ends up damaged or turned back into the newer database.
-  let count=0;try{const d=new DatabaseSync(x.db);if(d.prepare('PRAGMA quick_check(1)').get().quick_check==='ok')count=d.prepare('SELECT COUNT(*) c FROM shares').get().c;d.close()}catch{/* damaged beyond reading */}
-  assert.notEqual(count,12)});
+test('a backup copied into place by hand beside a leftover journal is damaged, and refused',async t=>{const x=await crashedDatabase(t);
+  fs.copyFileSync(x.db+'.backup',x.db);assert.throws(()=>createApp({db:x.db}),/database is damaged/)});
 
 test('admin.js restore moves the journal aside, so the backup arrives intact',async t=>{const x=await crashedDatabase(t);
   assert.match(admin(x.db,'restore',x.db+'.backup'),/Restored/);assert.equal(fs.existsSync(x.db+'-journal'),false);
   assert.ok(fs.readdirSync(path.dirname(x.db)).some(f=>/before-restore-\d+-journal$/.test(f)),'kept with the database it belongs to');
-  assert.equal(fs.statSync(x.db).mode&0o777,0o600);assert.match(admin(x.db,'verify'),/Intact\. 12 live/);
-  const a=await start(t,{db:x.db});for(const s of x.shares)assert.equal(await a.status(s),200)});
+  assert.equal(fs.statSync(x.db).mode&0o777,0o600);assert.match(admin(x.db,'verify'),/Intact\. 100 live/);
+  const a=await start(t,{db:x.db});assert.equal(a.s.snapshot().alerts.includes('shares_held'),false)});
 
 test('admin.js restore leaves everything alone when the backup is unusable',async t=>{const db=tmp();let a=await start(t,{db});
   const c=await a.api('shares',{items});await a.stop();fs.writeFileSync(db+'.bad','not a database');const before=fs.readFileSync(db);
