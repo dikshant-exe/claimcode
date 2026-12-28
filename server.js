@@ -31,6 +31,9 @@ function createApp({db:file=':memory:',now=Date.now,trustProxy=false,quota=500e6
   const key=parseKey(dataKey),ring=keyRing(dataKey,previousDataKeys),secure=/^https:/i.test(publicUrl||'');
   const db=new DatabaseSync(file);
   db.exec('PRAGMA busy_timeout=2000');
+  // Serving from a damaged file (a bad disk, a backup copied beside a leftover journal) does more harm than not starting.
+  let intact='';try{intact=/** @type {any} */(db.prepare('PRAGMA quick_check(1)').get()).quick_check}catch(e){if(e.errcode!==11&&e.errcode!==26){db.close();throw e}}
+  if(intact!=='ok'){db.close();throw Error('Configuration: the database is damaged. Restore a backup (scripts/admin.js restore) or move it aside; see docs/BACKUP_AND_RECOVERY.md.')}
   if(/** @type {any} */(db.prepare('PRAGMA auto_vacuum').get()).auto_vacuum!==1)db.exec('PRAGMA auto_vacuum=FULL;VACUUM');
   db.exec('CREATE TABLE IF NOT EXISTS shares(id TEXT PRIMARY KEY,items TEXT,expires INTEGER,salt BLOB,pw BLOB,once INTEGER,owner TEXT)');
   if(!db.prepare('PRAGMA table_info(shares)').all().some(c=>c.name==='src'))db.exec("ALTER TABLE shares ADD COLUMN src TEXT NOT NULL DEFAULT ''");
@@ -251,7 +254,7 @@ if(require.main===module){
   let config;try{config=readConfig(process.env)}catch(e){console.error('Configuration: '+e.message);process.exit(1)}
   const{port,host,warnings,options}=config;
   for(const w of warnings)console.warn('Warning: '+w);
-  const server=createApp(options);
+  let server;try{server=createApp(options)}catch(e){console.error(e.message);process.exit(1)}
   server.listen(port,host,()=>console.log('http://localhost:'+port));
   // Finish requests in flight on stop or restart, but never hang: 10 seconds at most.
   for(const signal of ['SIGTERM','SIGINT'])process.once(signal,()=>{server.close(()=>process.exit(0));server.closeIdleConnections();setTimeout(()=>process.exit(0),10000).unref()});

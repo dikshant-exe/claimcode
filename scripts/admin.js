@@ -3,6 +3,8 @@
 //   node scripts/admin.js remove ABCDE-23456     delete one share, by code or link
 //   node scripts/admin.js backup <new file>      consistent copy, safe while the app is running
 //   node scripts/admin.js verify [file]          check that a database or backup is intact
+//   node scripts/admin.js restore <backup>       put a backup in place; stop the app first
+//   node scripts/admin.js hold                   hold every share, after a rollback the ledger could not see
 //   node scripts/admin.js held                   how many shares are held back after a restore
 //   node scripts/admin.js release                serve held shares again, including any revoked or opened since
 //   node scripts/admin.js discard                delete held shares
@@ -13,7 +15,25 @@ const {invalidate,tables}=require('../ledger');
 const [command,value='']=process.argv.slice(2);
 const file=(command==='verify'&&value)||process.env.DB_PATH||'clipboard.db';
 const fail=(message,status=2)=>{console.error(message);process.exit(status)};
-if(!['stats','remove','backup','verify','held','release','discard'].includes(command)||(command==='backup'&&!value))fail('Use: stats, remove <code or link>, backup <new file>, verify [file], held, release or discard');
+if(!['stats','remove','backup','verify','restore','hold','held','release','discard'].includes(command)||(['backup','restore'].includes(command)&&!value))fail('Use: stats, remove <code or link>, backup <new file>, verify [file], restore <backup>, hold, held, release or discard');
+// Done before the database is opened: it may be damaged or gone, and opening it would replay its journal.
+if(command==='restore'){
+  try{
+    const copy=new DatabaseSync(value,{readOnly:true});
+    try{if(/** @type {any} */(copy.prepare('PRAGMA integrity_check').get()).integrity_check!=='ok')throw Error('it is damaged');copy.prepare('SELECT COUNT(*) FROM shares').get()}finally{copy.close()}
+  }catch(e){fail('Not restored: '+value+' cannot be used ('+e.message+').',1)}
+  process.umask(0o077);
+  const aside='.before-restore-'+Date.now(),next=file+'.restoring';
+  fs.copyFileSync(value,next);fs.chmodSync(next,0o600);
+  // The service runs under its own user, which owns the folder.
+  if(process.getuid?.()===0){const{uid,gid}=fs.statSync(require('node:path').dirname(require('node:path').resolve(file)));fs.chownSync(next,uid,gid)}
+  // The journal goes with the database it belongs to. Left in place, it would be written into the copy.
+  for(const extra of['-journal','-wal','-shm',''])if(fs.existsSync(file+extra))fs.renameSync(file+extra,file+aside+extra);
+  fs.renameSync(next,file);
+  fs.appendFileSync(file+'.audit.log',JSON.stringify({time:new Date().toISOString(),action:'restore',result:'written'})+'\n',{mode:0o600});
+  console.log('Restored. The previous files end in '+aside+' and hold share content: delete them when done. The ledger was not touched. Start the app.');
+  process.exit(0);
+}
 if(!fs.existsSync(file))fail('No database at '+file);
 process.umask(0o077);
 const db=new DatabaseSync(file);
@@ -25,7 +45,7 @@ const recorded=()=>{try{return /** @type {any} */(db.prepare("SELECT v FROM meta
 const ledgerFile=process.env.LEDGER_PATH||recorded()||file+'.ledger';
 const held=()=>/** @type {any} */(db.prepare('SELECT COUNT(*) c FROM held').get()).c;
 try{
-  if(['remove','held','release','discard'].includes(command))tables(db);
+  if(['remove','hold','held','release','discard'].includes(command))tables(db);
   if(command==='stats'){const r=count();console.log(`${r.c} live shares, ${r.n} bytes`)}
   else if(command==='verify'){
     const result=/** @type {any} */(db.prepare('PRAGMA integrity_check').get()).integrity_check;
@@ -35,6 +55,8 @@ try{
     if(fs.existsSync(value))throw Error('Refusing to overwrite '+value);
     db.prepare('VACUUM INTO ?').run(value);fs.chmodSync(value,0o600);audit('backup','written');
     console.log('Written. It holds share content until you delete it.');
+  }else if(command==='hold'){
+    db.exec('INSERT OR IGNORE INTO held SELECT id FROM shares');audit('hold',held());console.log(`${held()} shares are held.`);
   }else if(command==='held')console.log(`${held()} shares are held.`);
   else if(command==='release'){
     const n=held();db.exec('DELETE FROM held');audit('release',n);console.log(`${n} shares are served again.`);

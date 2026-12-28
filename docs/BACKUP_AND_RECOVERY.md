@@ -21,7 +21,7 @@ Held shares are not lost: they answer as not found, their senders can still revo
 `release` cannot know which of them were revoked. Use it only if serving those again is acceptable.
 
 ### What this cannot detect
-- A snapshot of the whole disk or machine takes the database and ledger back together. Keep the ledger on a volume that is not rolled back with the data (below). After such a rollback without one, delete the ledger before starting, so everything is held.
+- A snapshot of the whole disk or machine takes the database and ledger back together. Keep the ledger on a volume that is not rolled back with the data (below). After such a rollback without one, run `node scripts/admin.js hold` before starting.
 - A sender who tries to revoke while an older database is in place, one that does not have the share yet, is told "not found" and nothing is recorded. `admin.js remove` does record it.
 - Versions from before the ledger do not write to it.
 - A pre-ledger backup restored onto a server whose ledger has no history is served as it is.
@@ -38,6 +38,15 @@ The service runs under a user that systemd picks, so the folder must be one syst
 
 Stop the service, **move** (do not copy) `clipboard.db.ledger` to `shares.ledger` on the volume, then `systemctl daemon-reload && systemctl start claimcode`. `RequiresMountsFor` keeps the service from starting without the volume.
 
+## What to do when something is lost
+| Lost or damaged | Do | Result |
+|---|---|---|
+| Database, ledger fine | `admin.js restore <backup>`, or start empty | nothing revoked returns |
+| Ledger or its disk, database fine | replace the disk, start | all shares held |
+| Both | `admin.js restore <backup>`, then `admin.js hold`, then start | all shares held; revocations since the backup are unknown |
+| Whole machine rolled back | `admin.js hold` before starting | all shares held |
+| Data key | nothing can open the sealed shares | start empty with a new key |
+
 ## Checks on the ledger
 The database remembers where its ledger is. The server refuses to start if it is given another path while that file still exists, or if the path is a link to nothing. Before every change it checks that the file is still that ledger and no older than the database; if not, revoking and single opens answer 500 and `/readyz` 503.
 
@@ -53,10 +62,11 @@ It can run while the app is running and writes one consistent snapshot (`VACUUM 
 
 ## Restore
 1. `systemctl stop claimcode`
-2. Move the damaged database aside, including any `-journal` file next to it. Leave the `.ledger` file.
-3. `verify` the backup, copy it to `DB_PATH`, then give it the owner of its folder (the service has no fixed user name):
-   `chown --reference=/var/lib/claimcode /var/lib/claimcode/clipboard.db && chmod 600 /var/lib/claimcode/clipboard.db`
-4. Start with the same keys. Check `/readyz` and open a test share.
+2. With the service's environment: `node scripts/admin.js restore /secure/place/claimcode-2026-12-27.db`. It checks the backup, moves the current database **and its journal** aside, puts the copy in place with the right owner and mode, and leaves the ledger alone.
+3. `systemctl start claimcode`. Check `/readyz` and open a test share.
+4. Delete the `.before-restore-*` files once you no longer need them: they hold share content.
+
+Do not copy a backup into place by hand. A `-journal` file left beside it is written into the copy, which either damages it or silently turns it back into the newer database. The server checks the database at every start and refuses a damaged one; it cannot notice the second case.
 
 The app uses SQLite's rollback journal, not WAL, so that deleted content is not left behind in a log. A `-journal` file after a crash is normal: leave it, SQLite uses it to recover.
 

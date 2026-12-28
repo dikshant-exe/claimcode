@@ -207,3 +207,50 @@ test('zero bytes left at the end by a power cut are dropped without holding anyt
 
 test('an emptied ledger holds the shares',async t=>{quiet(t);const x=await scenario(t);x.restore();fs.truncateSync(x.db+'.ledger',0);
   const a=await x.start();assert.equal(await a.status(x.kept),404);assert.equal(await a.status(x.revoked),404)});
+
+/** A backup, then newer data, then a process killed inside a large transaction: a journal is left behind. */
+async function crashedDatabase(t){const db=tmp();let a=await start(t,{db});
+  const shares=[];for(let i=0;i<12;i++)shares.push(await a.api('shares',{items:[{kind:'text',text:'a'.repeat(30000)}]}));
+  admin(db,'backup',db+'.backup');for(let i=0;i<30;i++)await a.api('shares',{items:[{kind:'text',text:'b'.repeat(30000)}]});await a.stop();
+  require('node:child_process').spawnSync(process.execPath,['-e',`const d=new (require('node:sqlite').DatabaseSync)(${JSON.stringify(db)});d.exec('PRAGMA cache_size=1');d.exec('BEGIN');d.exec("UPDATE shares SET items=replace(items,'a','c')");process.kill(process.pid,'SIGKILL')`]);
+  assert.ok(fs.statSync(db+'-journal').size>0,'a journal was left');return{db,shares}}
+
+test('a backup copied into place by hand beside a leftover journal does not arrive as it was',async t=>{const x=await crashedDatabase(t);
+  fs.copyFileSync(x.db+'.backup',x.db);
+  // Depending on what the journal holds, the copy ends up damaged or turned back into the newer database.
+  let count=0;try{const d=new DatabaseSync(x.db);if(d.prepare('PRAGMA quick_check(1)').get().quick_check==='ok')count=d.prepare('SELECT COUNT(*) c FROM shares').get().c;d.close()}catch{/* damaged beyond reading */}
+  assert.notEqual(count,12)});
+
+test('admin.js restore moves the journal aside, so the backup arrives intact',async t=>{const x=await crashedDatabase(t);
+  assert.match(admin(x.db,'restore',x.db+'.backup'),/Restored/);assert.equal(fs.existsSync(x.db+'-journal'),false);
+  assert.ok(fs.readdirSync(path.dirname(x.db)).some(f=>/before-restore-\d+-journal$/.test(f)),'kept with the database it belongs to');
+  assert.equal(fs.statSync(x.db).mode&0o777,0o600);assert.match(admin(x.db,'verify'),/Intact\. 12 live/);
+  const a=await start(t,{db:x.db});for(const s of x.shares)assert.equal(await a.status(s),200)});
+
+test('admin.js restore leaves everything alone when the backup is unusable',async t=>{const db=tmp();let a=await start(t,{db});
+  const c=await a.api('shares',{items});await a.stop();fs.writeFileSync(db+'.bad','not a database');const before=fs.readFileSync(db);
+  for(const bad of[db+'.bad',db+'.absent'])assert.throws(()=>admin(db,'restore',bad),/Not restored/);
+  assert.deepEqual(fs.readFileSync(db),before);assert.equal(fs.existsSync(db+'.absent'),false);a=await start(t,{db});assert.equal(await a.status(c),200)});
+
+test('a damaged database stops the start',async t=>{const db=tmp();fs.writeFileSync(db,'garbage '.repeat(1000));assert.throws(()=>createApp({db}),/database is damaged/)});
+test('a database with one page overwritten stops the start',async t=>{const db=tmp();const a=await start(t,{db});
+  for(let i=0;i<20;i++)await a.api('shares',{items:[{kind:'text',text:'p'.repeat(20000)}]});await a.stop();
+  const d=fs.openSync(db,'r+'),half=Math.floor(fs.fstatSync(d).size/8192)*4096;fs.writeSync(d,Buffer.alloc(4096,0x5a),0,4096,half);fs.closeSync(d);
+  assert.throws(()=>createApp({db}),/database is damaged/)});
+
+test('separate disks: whichever one is lost, nothing revoked returns',async t=>{quiet(t);const db=tmp(),ledgerAt=path.join(path.dirname(tmp()),'shares.ledger');
+  let a=await start(t,{db,ledger:ledgerAt});const kept=await a.api('shares',{items}),gone=await a.api('shares',{items});
+  admin(db,'backup',db+'.backup');assert.equal((await a.api('revoke',gone)).status,200);await a.stop();
+  // The data disk dies: restore the backup onto a new one. The ledger survived.
+  fs.rmSync(db);admin(db,'restore',db+'.backup');a=await start(t,{db,ledger:ledgerAt});
+  assert.equal(await a.status(kept),200);assert.equal(await a.status(gone),404);await a.stop();
+  // The data disk dies and there is no backup: an empty service starts, and keeps the ledger.
+  const entries=ledger.read(ledgerAt).events.length;fs.rmSync(db);a=await start(t,{db,ledger:ledgerAt});
+  assert.equal(a.s.snapshot().alerts.includes('shares_held'),false);assert.ok(ledger.read(ledgerAt).events.length>=entries);await a.stop();
+  // The ledger disk dies: the data is kept but not served.
+  admin(db,'restore',db+'.backup');fs.rmSync(ledgerAt);a=await start(t,{db,ledger:ledgerAt});
+  assert.equal(await a.status(kept),404);assert.equal(await a.status(gone),404)});
+
+test('after database and ledger are rolled back together, admin.js hold stops them being served',async t=>{const db=tmp();let a=await start(t,{db});
+  const c=await a.api('shares',{items});await a.stop();admin(db,'hold');a=await start(t,{db});assert.equal(await a.status(c),404);
+  assert.equal(a.s.snapshot().alerts.includes('shares_held'),true);admin(db,'release');assert.equal(await a.status(c),200)});

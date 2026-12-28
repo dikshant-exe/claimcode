@@ -35,7 +35,7 @@ One background task: every minute (and before each POST) delete expired shares a
 - **Compromised host:** take it offline, rebuild from the repository, new key, empty database, tell users.
 - **Shares held after a restore:** see [recovery](BACKUP_AND_RECOVERY.md).
 - **`start-limit-hit`:** fix the cause in the journal, then `systemctl reset-failed claimcode && systemctl start claimcode`.
-- **Damaged database:** `node scripts/admin.js verify`; see [recovery](BACKUP_AND_RECOVERY.md).
+- **Damaged database** (the service will not start and says so): `node scripts/admin.js restore <backup>` or move it aside; see [recovery](BACKUP_AND_RECOVERY.md).
 
 ## Updates
 Replace the files and restart; requests in flight get 10 seconds. The schema only ever gains tables, indexes or a defaulted column; this version adds `meta` and `held`, which earlier versions ignore. Rolling back past open limits (`aafae36`) leaves limited shares unlimited until they expire.
