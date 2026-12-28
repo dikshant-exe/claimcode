@@ -200,3 +200,10 @@ test('a replacement ledger keeps the entries that could still be read',async t=>
 test('a full ledger volume stops new shares although the database volume has room',async t=>{quiet(t);const db=tmp(),volume=path.dirname(tmp());
   const real=fs.statfsSync;t.mock.method(fs,'statfsSync',p=>p===volume?{bavail:1,bsize:4096}:real(p));
   const a=await start(t,{db,ledger:volume+'/shares.ledger',minFree:1e6});assert.equal((await a.api('shares',{items})).status,507)});
+
+test('zero bytes left at the end by a power cut are dropped without holding anything',async t=>{const x=await scenario(t);
+  fs.appendFileSync(x.db+'.ledger',Buffer.alloc(200));const a=await x.start();
+  assert.equal(await a.status(x.kept),200);assert.equal((await a.api('revoke',x.kept)).status,200);assert.equal(ledger.read(x.db+'.ledger').damaged,false)});
+
+test('an emptied ledger holds the shares',async t=>{quiet(t);const x=await scenario(t);x.restore();fs.truncateSync(x.db+'.ledger',0);
+  const a=await x.start();assert.equal(await a.status(x.kept),404);assert.equal(await a.status(x.revoked),404)});
