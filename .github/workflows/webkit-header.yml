@@ -1,0 +1,31 @@
+name: WebKit header comparison
+# Does a weaker Cross-Origin-Opener-Policy avoid the Linux WebKit blank page? Both values, the same number of loads.
+# Run by hand, or by changing this file. A failure here is a measurement, not a broken build.
+on:
+  workflow_dispatch:
+  push:
+    branches: [beta]
+    paths: ['.github/workflows/webkit-header.yml']
+permissions:
+  contents: read
+jobs:
+  load:
+    runs-on: ubuntu-latest
+    timeout-minutes: 55
+    continue-on-error: true
+    strategy:
+      fail-fast: false
+      matrix:
+        coop: [same-origin, same-origin-allow-popups]
+        shard: [1, 2, 3, 4]
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with: {node-version: 22}
+      - run: pip install -r requirements-test.txt && playwright install --with-deps webkit
+      - run: node test/stress/serve.js > server.log 2>&1 & sleep 2; timeout 2700 python test/stress/load.py > load.log 2>&1 || true; grep -E "^(FAIL|RESULT|version)" load.log
+        env:
+          BROWSER_NAME: webkit
+          COOP: ${{ matrix.coop }}
+          TOUCH: '1'
+          LOADS: '2500'

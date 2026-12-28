@@ -1,10 +1,16 @@
 // The real server on port 3000 for the load stress test. NO_COOP=1 drops one response header, as a control only.
+// COOP=<value> sends another value of it instead, to compare them.
 'use strict';
 const {createApp}=require('../../server');
 const server=createApp({db:':memory:'});
 if(process.env.NO_COOP==='1')server.prependListener('request',(req,res)=>{
   const writeHead=res.writeHead;
   res.writeHead=/** @type {any} */((status,headers)=>{delete headers['Cross-Origin-Opener-Policy'];return writeHead.call(res,status,headers)});
+});
+const coop=process.env.COOP;
+if(coop)server.prependListener('request',(req,res)=>{
+  const writeHead=res.writeHead;
+  res.writeHead=/** @type {any} */((status,headers)=>writeHead.call(res,status,{...headers,'Cross-Origin-Opener-Policy':coop}));
 });
 // One line per connection and request, so a failed load can be matched with what reached the server.
 /** @param {string} ev @param {import('node:net').Socket} socket @param {string} [url] */

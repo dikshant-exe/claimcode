@@ -40,5 +40,5 @@ with sync_playwright() as p:
                 except Exception as again: print('  retry', again_on, 'failed:', str(again).splitlines()[0], flush=True)
         if TRACE: c.tracing.stop(path=f'{OUT}/{i}.zip') if failed else c.tracing.stop()
         c.close()
-    print(f'RESULT {BROWSER} NO_COOP={os.environ.get("NO_COOP", "0")} trace={int(TRACE)} ff_pref={int(FF_PREF)} touch={int(TOUCH)} loads={N} failures={failures} seconds={round(time.time() - start)}')
+    print(f'RESULT {BROWSER} NO_COOP={os.environ.get("NO_COOP", "0")} COOP={os.environ.get("COOP", "default")} trace={int(TRACE)} ff_pref={int(FF_PREF)} touch={int(TOUCH)} loads={N} failures={failures} seconds={round(time.time() - start)}')
 sys.exit(1 if failures else 0)
