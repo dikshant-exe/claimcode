@@ -70,12 +70,11 @@ check 'open the one-time share after the backup' "[ $(open_status "$once") = 200
 check 'revoke a share after the backup' "[ $(status revoke "$revoked") = 200 ]"
 restore() {
   systemctl stop claimcode
-  mv $DB /root/damaged-$1.db
-  cp /root/backup.db $DB
-  chown --reference=/var/lib/claimcode $DB && chmod 600 $DB
-  systemctl start claimcode && wait_ready
+  admin restore /root/backup.db >/dev/null
+  systemctl reset-failed claimcode; systemctl start claimcode && wait_ready
 }
-restore first
+check 'admin.js restore, then the service starts on the restored file' restore
+check 'the restored file belongs to the service user' "[ \"\$(stat -L -c %u $DB)\" = \"\$(stat -L -c %u /var/lib/claimcode)\" ]"
 check 'after restore, an untouched share opens' "[ $(open_status "$kept") = 200 ]"
 check 'after restore, the revoked share stays revoked' "[ $(open_status "$revoked") = 404 ]"
 check 'after restore, the one-time share stays used' "[ $(open_status "$once") = 404 ]"
@@ -105,10 +104,23 @@ check 'the ledger is on the other volume' "[ \"\$(stat -L -c %d $LEDGER)\" != \"
 moved=$(make_share)
 admin backup /root/volume.db >/dev/null
 check 'revoke writes there' "[ $(status revoke "$moved") = 200 ]"
-systemctl stop claimcode; cp /root/volume.db $DB; chown --reference=/var/lib/claimcode $DB; chmod 600 $DB; systemctl reset-failed claimcode; systemctl start claimcode; wait_ready
+systemctl stop claimcode; admin restore /root/volume.db >/dev/null; systemctl reset-failed claimcode; systemctl start claimcode; wait_ready
 check 'after restore, it stays revoked' "[ $(open_status "$moved") = 404 ]"
 check 'and nothing is held' "admin held | grep -q '^0 '"
 check 'the operator tool finds the ledger by itself' "{ admin remove $(jq -r .code <<<"$kept")x 2>&1 || true; } | grep -q recorded"
+
+check 'without its volume the service does not start' "systemctl stop claimcode && mv /var/lib/private/claimcode-ledger /root/ledger-mount-moved 2>/dev/null; umount /var/lib/private/claimcode-ledger 2>/dev/null || umount /root/ledger-mount-moved; ! timeout 60 systemctl start claimcode"
+mkdir -p /var/lib/private/claimcode-ledger; rm -rf /etc/systemd/system/claimcode.service.d
+check 'with the volume gone and the drop-in removed, it starts and holds the shares' "systemctl daemon-reload && systemctl reset-failed claimcode && systemctl start claimcode && wait_ready && [ $(open_status "$kept") = 404 ]"
+admin release >/dev/null
+
+echo '== monitoring'
+cp deploy/claimcode-health.service deploy/claimcode-health.timer /etc/systemd/system/ && systemctl daemon-reload
+check 'the health check passes while the service is well' 'systemctl start claimcode-health.service'
+check 'the timer can be enabled' 'systemctl enable --now claimcode-health.timer && systemctl is-active claimcode-health.timer'
+systemctl stop claimcode
+check 'the health check fails when the service is down' '! systemctl start claimcode-health.service'
+systemctl reset-failed claimcode claimcode-health.service; systemctl start claimcode; wait_ready
 
 echo '== bad configuration and logs'
 cp /etc/claimcode.env /root/env.good; echo 'DATA_KEY=NOT-A-KEY-9f3a' >/etc/claimcode.env; systemctl reset-failed claimcode; systemctl restart claimcode || true; sleep 2

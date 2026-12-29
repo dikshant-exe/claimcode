@@ -11,7 +11,7 @@ Two levels. Do not mistake the first for the second.
     gh workflow run rehearsal.yml --ref beta
 Or, on a machine you will throw away: `sudo env "PATH=$PATH" REHEARSAL_ON_DISPOSABLE_MACHINE=yes scripts/rehearse.sh` from the repository root. It changes `/etc`, `/opt` and `/var/lib`.
 
-It checks: non-root service, file permissions, loopback-only port, HTTPS redirect and HSTS, forged `X-Forwarded-For`, blocked outgoing traffic, restart, crash recovery, graceful stop, backup, restore, a lost ledger, a bad key and log privacy. The same workflow first runs `scripts/reliability.mjs` (kill -9, locked database, slow clients, full storage, concurrency, backup, full disk).
+It checks: non-root service, file permissions, loopback-only port, HTTPS redirect and HSTS, forged `X-Forwarded-For`, blocked outgoing traffic, restart, crash recovery, graceful stop, backup, `admin.js restore`, a lost ledger, the ledger on its own volume, a missing volume, the health timer, a bad key and log privacy. The same workflow first runs `scripts/reliability.mjs` (kill -9, locked database, slow clients, full storage, concurrency, backup, full disk).
 
 ## Level B checklist
 Record the date, the commit and the result of each line. Anything not done stays unchecked.
@@ -38,7 +38,8 @@ Record the date, the commit and the result of each line. Anything not done stays
 ### Failure and recovery, before real users
 - [ ] Reboot. The service returns by itself and an earlier share opens.
 - [ ] `systemctl kill -s KILL claimcode`. It returns by itself.
-- [ ] Back up, revoke a share, restore. The revoked share stays revoked.
+- [ ] Back up, revoke a share, restore with `admin.js restore`. The revoked share stays revoked.
+- [ ] With the health timer enabled, stop the service: your notifier reaches you.
 - [ ] Load test against a throwaway database: `node scripts/load.mjs http://127.0.0.1:3000`.
 - [ ] The uptime monitor on `/healthz` alerts when the service is stopped, and a disk-space alert exists.
 - [ ] `journalctl -u claimcode` and nginx logs contain no codes or content.

@@ -3,6 +3,8 @@
 - `npm test`: API, limits, restart, concurrency, regression and content type tests (`node --test`).
 - Types: `npm ci && npx tsc -p jsconfig.json`
 - Browser: `pip install -r requirements-test.txt && playwright install chromium`, start the server with a new `DB_PATH`, then `python test/e2e.py`. `BROWSER_NAME` picks chromium, firefox or webkit; `BASE_URL` points elsewhere. Accessibility rules run after `npm ci`.
+- Crash points: `test/crash.test.js` kills a child process at every file and database step of each ledger change. It stands in for a crash, not a power cut.
+- Still needing hardware: Safari on macOS and iOS (including whether it shows the blank page), real phone cameras for the QR code, screen readers.
 - Failure drills: `node scripts/reliability.mjs` (add `FULL_DISK_DIR=<small tmpfs>` for a real full disk). Install rehearsal: [REHEARSAL.md](REHEARSAL.md).
 - Load: `node scripts/load.mjs http://127.0.0.1:3000` against a throwaway database.
 

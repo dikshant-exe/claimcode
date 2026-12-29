@@ -13,7 +13,8 @@ These steps have **not** yet been run on a real host.
 
 ## Before opening it to people
 - Work through [the rehearsal checklist](../docs/REHEARSAL.md).
-- Point an uptime monitor at `/healthz`.
+- Point an uptime monitor at `/healthz` from outside.
+- On the server, `cp deploy/claimcode-health.* /etc/systemd/system/ && systemctl enable --now claimcode-health.timer`. It fails when new shares cannot be taken; add an `OnFailure=` notifier so that someone hears.
 - Read `docs/BACKUP_AND_RECOVERY.md` before backing anything up, and `docs/DEPLOYMENT_SECURITY.md` for the firewall and edge service.
 
 ## Running it

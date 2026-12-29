@@ -19,7 +19,20 @@ One JSON object per line in `journalctl -u claimcode` (startup warnings are plai
 | `disk_full` | a write failed for lack of space |
 | `restore_hold` | shares were held at start because the ledger could not cover the database |
 
-Alerts: `storage_above_80_percent`, `disk_low`, `shares_held`, `request_failures`, `cleanup_failures`. **Nothing sends them anywhere**: point a log alert at `"level":"warn"` or `"level":"error"`, and an uptime monitor at `/healthz`. `aborted` counts uploads and downloads that did not finish.
+Alerts, in the five-minute `stats` line (level `warn`):
+
+| Alert | Meaning | Do |
+|---|---|---|
+| `not_ready` | new shares cannot be taken | read the `not_ready` line: it names the database, the ledger or the disk |
+| `storage_above_80_percent` | near the share count or size cap | wait for expiry, or look for one network filling it |
+| `disk_low` | under `MIN_FREE_MB` free | free space or grow the disk |
+| `shares_held` | shares are held after a restore | [recovery](BACKUP_AND_RECOVERY.md) |
+| `many_requests_limited` | over 100 requests refused by limits in five minutes | check the nginx log for one address; block it at the firewall |
+| `server_busy` | over 20 requests found all places taken | slow or many large transfers; same check |
+| `memory_high` | over 800 MB | close to the service's 1 GB limit: restart, then look at the two above |
+| `request_failures`, `cleanup_failures` | errors | read the `error` lines |
+
+A `not_ready` line is written as soon as it happens (checked every minute), and `ready_again` when it clears. Nothing sends these anywhere: enable `claimcode-health.timer` with your notifier, and watch the journal. **Nothing sends them anywhere**: point a log alert at `"level":"warn"` or `"level":"error"`, and an uptime monitor at `/healthz`. `aborted` counts uploads and downloads that did not finish.
 
 ## Disk space
 New shares are refused (507) when less than `MIN_FREE_MB` (default 100) would be left, so that opening and revoking keep working. Free space or grow the disk.

@@ -19,3 +19,18 @@ Steps to install are in [deploy/README.md](../deploy/README.md). Nothing here ha
 6. A security contact in `SECURITY.md`.
 
 No mutual TLS: there is one service, reached from nginx over localhost. If the proxy moves to another machine, protect that link (private network or mTLS) and widen `IPAddressAllow` to that address only.
+
+## Limits against abuse, and what they do not stop
+| In the app | Value |
+|---|---|
+| New shares per network (IPv4 address or IPv6 /64) | 20 per 10 minutes; 100 per IPv6 /48 |
+| Opened data per network | `DOWNLOAD_MB_PER_10MIN`, default 2000 |
+| Stored per network, and in all | 50 MB, 500 MB, 1000 shares |
+| Uploads at once | 4 large and 16 small (up to 64 KB), 2 per network |
+| Downloads at once | 8, 4 per network |
+| Wrong codes, passwords, status, revoke | see `server.js` |
+
+Still possible, and needing an edge service or firewall:
+- A flood of traffic. No application limit saves the network link.
+- Many addresses at once: ten networks can fill the 500 MB for up to seven days; a few can occupy every upload or download place with slow transfers.
+- People behind one shared address (a school, a mobile carrier) share its limits.

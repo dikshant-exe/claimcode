@@ -71,7 +71,7 @@ test('totals count outcomes and warn when storage is nearly full',async t=>{cons
   assert.deepEqual(s.alerts,['storage_above_80_percent'])});
 
 test('an unsafe configuration is refused or warned about, without repeating secrets',()=>{
-  for(const env of[{PORT:'abc'},{PORT:'70000'},{TRUST_PROXY:'yes'},{PUBLIC_URL:'claimcode'},{MIN_FREE_MB:'lots'},{MIN_FREE_MB:'-1'},{PUBLIC_URL:'https://u:hunter2@x.test'},{DATA_KEY:'hunter2'},{DATA_KEY:K1,DATA_KEY_PREVIOUS:'hunter2'}])
+  for(const env of[{PORT:'abc'},{PORT:'70000'},{TRUST_PROXY:'yes'},{PUBLIC_URL:'claimcode'},{MIN_FREE_MB:'lots'},{MIN_FREE_MB:'-1'},{DOWNLOAD_MB_PER_10MIN:'0'},{DOWNLOAD_MB_PER_10MIN:'much'},{PUBLIC_URL:'https://u:hunter2@x.test'},{DATA_KEY:'hunter2'},{DATA_KEY:K1,DATA_KEY_PREVIOUS:'hunter2'}])
     assert.throws(()=>readConfig(env),e=>!e.message.includes('hunter2'),JSON.stringify(env));
   assert.equal(readConfig({HOST:'127.0.0.1',TRUST_PROXY:'1',PUBLIC_URL:'https://x.test',DATA_KEY:K1}).warnings.length,0);
   assert.equal(readConfig({TRUST_PROXY:'1',PUBLIC_URL:'https://x.test'}).warnings.length,2)});

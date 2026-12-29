@@ -1,0 +1,9 @@
+# Fails when the server cannot take new shares. `systemctl --failed` shows it, and the journal says why.
+# To be told about it, add your own notifier: OnFailure=your-alert.service
+[Unit]
+Description=Claimcode readiness check
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/curl -fsS --noproxy * --max-time 10 -o /dev/null http://127.0.0.1:3000/readyz
+DynamicUser=yes

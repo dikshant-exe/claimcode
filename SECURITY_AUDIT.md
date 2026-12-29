@@ -50,6 +50,18 @@ Accepted: a crash between recording a single open and saving it loses that share
 
 The reviewer also removed parts of the code to see whether tests noticed. Tests were added for the pruning margin and for entries kept in a replacement ledger. Still not covered by any test: the flush to disk, the write-then-rename replacement and the copy kept for inspection.
 
+## Fourth round: crash points, recovery and flood limits (29 December)
+| # | Severity | Gap | Fix | Test |
+|---|---|---|---|---|
+| 26 | Medium | a backup copied beside a leftover journal was damaged, or silently turned back into the newer data, and the server started anyway | integrity check at start; `admin.js restore` moves the journal aside | `test/restore.test.js` |
+| 27 | Low | nothing held shares after a rollback the ledger could not see, short of deleting the ledger | `admin.js hold` | same |
+| 28 | Medium | one network could open the same large share without end | ten-minute allowance per network | `test/flood.test.js` |
+| 29 | Medium | two slow uploaders took all four places, blocking text shares | separate places for small uploads | same |
+| 30 | Low | one customer's many IPv6 blocks each had a full allowance | /48 ceiling on new shares | same |
+| 31 | Low | losing readiness was not logged | `not_ready` line, new alerts, health timer | same, and the rehearsal |
+
+Every ledger write, replacement, compaction, repair and discard was interrupted at each step (`test/crash.test.js`): no case was found where an ended share returned or a good one was lost. An upload slot attack from many addresses and a traffic flood remain open (docs/DEPLOYMENT_SECURITY.md).
+
 CodeQL (JavaScript and TypeScript; Python is not scanned) reported 0 findings on commit `daa8c3a`. Encryption-key rotation, request limits, proxy address handling, blocked outgoing traffic and log privacy were checked again: see `scripts/reliability.mjs` and `docs/REHEARSAL.md`. There are no sessions or cookies; the only long-lived token is the 192-bit revoke key in the sender's browser, stored hashed on the server.
 
 ## Accepted, not fixed

@@ -27,7 +27,7 @@ const netKey=ip=>{const v4=ip.replace(/^::ffff:(?=\d+\.)/i,'');if(!net.isIPv6(v4
   const[head,tail]=v4.split('%')[0].split('::'),a=head?head.split(':'):[],b=tail?tail.split(':'):[];
   const all=tail===undefined?a:[...a,...Array(Math.max(0,8-a.length-b.length)).fill('0'),...b];
   return all.slice(0,4).map(g=>parseInt(g,16).toString(16)).join(':')+'::/64'};
-function createApp({db:file=':memory:',now=Date.now,trustProxy=false,quota=500e6,perAddr=50e6,maxShares=1000,publicUrl='',dataKey='',maxUploads=4,maxInflight=40e6,maxDownloads=8,addrDownloads=4,uploadMs=30000,previousDataKeys='',downloadMs=600000,minFree=100e6,statsMs=0,ledger:ledgerPath='',sweepMs=60000}={}){
+function createApp({db:file=':memory:',now=Date.now,trustProxy=false,quota=500e6,perAddr=50e6,maxShares=1000,publicUrl='',dataKey='',maxUploads=4,maxInflight=40e6,maxDownloads=8,addrDownloads=4,uploadMs=30000,previousDataKeys='',downloadMs=600000,minFree=100e6,statsMs=0,ledger:ledgerPath='',sweepMs=60000,downloadBudget=2e9,smallSlots=0}={}){
   const key=parseKey(dataKey),ring=keyRing(dataKey,previousDataKeys),secure=/^https:/i.test(publicUrl||'');
   const db=new DatabaseSync(file);
   db.exec('PRAGMA busy_timeout=2000');
@@ -56,8 +56,8 @@ function createApp({db:file=':memory:',now=Date.now,trustProxy=false,quota=500e6
   const addressIds=ip=>[...ring.map(k=>mac(k,'src:'+ip).toString('hex')),sha(ip)];
   const used_=k=>/** @type {any} */(db.prepare('SELECT n FROM limits WHERE k=? AND until>=?').get(tag('limit:',k),now()))?.n||0;
   // all(), not get(): get() hands back the row even when saving it then fails, and the attempt would go uncounted.
-  const bump=(k,win)=>/** @type {any} */(db.prepare('INSERT INTO limits VALUES(?1,1,?3) ON CONFLICT(k) DO UPDATE SET n=CASE WHEN until<?2 THEN 1 ELSE n+1 END,until=CASE WHEN until<?2 THEN ?3 ELSE until END RETURNING n').all(tag('limit:',k),now(),now()+win))[0].n;
-  let inflight=0,downloads=0;const uploading=new Map(),fetching=new Map();
+  const bump=(k,win,by=1)=>/** @type {any} */(db.prepare('INSERT INTO limits VALUES(?1,?4,?3) ON CONFLICT(k) DO UPDATE SET n=CASE WHEN until<?2 THEN ?4 ELSE n+?4 END,until=CASE WHEN until<?2 THEN ?3 ELSE until END RETURNING n').all(tag('limit:',k),now(),now()+win,by))[0].n;
+  let inflight=0,downloads=0,small=0;const uploading=new Map(),fetching=new Map();
   // Answers to recent creations, so a retry after a lost reply gets the same share. Memory only, never written to disk.
   const replies=new Map(),KEEP=600000;
   const log=(level,event,fields)=>(level==='info'?console.log:console.error)(JSON.stringify({time:new Date(now()).toISOString(),level,event,...fields}));
@@ -68,7 +68,8 @@ function createApp({db:file=':memory:',now=Date.now,trustProxy=false,quota=500e6
   // Totals only: nothing here identifies a person or a share.
   const snapshot=()=>{
     const r=/** @type {any} */(db.prepare('SELECT COUNT(*) shares, COALESCE(SUM(LENGTH(CAST(items AS BLOB))),0) bytes FROM shares').get()),free=freeBytes();
-    const alerts=[...(r.bytes>=quota*.8||r.shares>=maxShares*.8?['storage_above_80_percent']:[]),...(free!==null&&free<minFree?['disk_low']:[]),...(counts.failed?['request_failures']:[]),...(counts.cleanup_failures?['cleanup_failures']:[]),...(held()?['shares_held']:[])];
+    const alerts=[...(r.bytes>=quota*.8||r.shares>=maxShares*.8?['storage_above_80_percent']:[]),...(free!==null&&free<minFree?['disk_low']:[]),...(counts.failed?['request_failures']:[]),...(counts.cleanup_failures?['cleanup_failures']:[]),...(held()?['shares_held']:[]),
+      ...(unready()?['not_ready']:[]),...(counts.limited>100?['many_requests_limited']:[]),...(counts.busy>20?['server_busy']:[]),...(process.memoryUsage.rss()>800e6?['memory_high']:[])];
     return{...counts,shares:r.shares,stored_bytes:r.bytes,free_disk_bytes:free,alerts};
   };
   const freeBytes=()=>{if(file===':memory:')return null;try{
@@ -77,14 +78,21 @@ function createApp({db:file=':memory:',now=Date.now,trustProxy=false,quota=500e6
   const report=statsMs?setInterval(()=>{try{const s=snapshot();counts=fresh();log(s.alerts.length?'warn':'info','stats',s)}catch(e){log('error','stats_failed',{error:e.message})}},statsMs):null;
   report?.unref();
   // Ready means able to take a new share: the database accepts a write and the disk has room.
-  const ready=()=>{try{db.exec('BEGIN IMMEDIATE');db.exec('ROLLBACK');if(journal){ledger.check(db,journal);if(!fs.statSync(journal).isFile())throw 503;fs.accessSync(journal,fs.constants.W_OK)}}catch{return false}const free=freeBytes();return free===null||free>=minFree};
+  // The reason is for the log only: the address answers yes or no.
+  const unready=()=>{
+    try{db.exec('BEGIN IMMEDIATE');db.exec('ROLLBACK')}catch(e){return'database: '+e.message}
+    if(journal)try{ledger.check(db,journal);if(!fs.statSync(journal).isFile())return'ledger: not a file';fs.accessSync(journal,fs.constants.W_OK)}catch(e){return'ledger: '+e.message}
+    const free=freeBytes();return free===null||free>=minFree?'':'disk_low'};
+  let wasReady=true;
+  /** Says once when the service stops being able to take shares, and once when it can again. */
+  const watch=()=>{try{const why=unready();if(!why!==wasReady){wasReady=!why;log(why?'error':'info',why?'not_ready':'ready_again',why?{reason:why}:{})}}catch(e){failed(e)}};
   const ROUTES=['/api/shares','/api/retrieve','/api/revoke','/api/status'];
   const sweep=()=>{try{if(db.prepare('DELETE FROM shares WHERE expires<=?').run(now()).changes)db.exec('DELETE FROM views WHERE id NOT IN (SELECT id FROM shares);DELETE FROM held WHERE id NOT IN (SELECT id FROM shares)')}catch(e){failed(e)}
     try{db.prepare('DELETE FROM limits WHERE until<?').run(now())}catch(e){failed(e)}};
   // Rewriting the ledger is left to the timer, and only once it has doubled, so requests never wait on it.
   let compacted=0;
   const tidy=()=>{try{if(journal&&fs.statSync(journal).size>Math.max(1e6,2*compacted)){ledger.prune(db,journal,now());compacted=fs.statSync(journal).size}}catch(e){failed(e)}};
-  const timer=setInterval(()=>{sweep();tidy()},sweepMs);timer.unref();
+  const timer=setInterval(()=>{sweep();tidy();watch()},sweepMs);timer.unref();
   const send=(res,status,body,type='application/json')=>{res.writeHead(status,{'Content-Type':type,'Cache-Control':res.getHeader('Cache-Control')||'no-store','X-Content-Type-Options':'nosniff','Referrer-Policy':'no-referrer','X-Frame-Options':'DENY','X-Robots-Tag':type.startsWith('text/html')&&status===200?'all':'noindex','Content-Security-Policy':"default-src 'self'; img-src 'self' data:; media-src data:; object-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'",'Cross-Origin-Opener-Policy':'same-origin','Cross-Origin-Resource-Policy':'same-origin','Permissions-Policy':'camera=(), microphone=(), geolocation=()',...(secure?{'Strict-Transport-Security':'max-age=31536000'}:{})});res.end(type==='application/json'?JSON.stringify(body):body)};
   const read=(req,limit)=>new Promise((ok,no)=>{const c=[];let n=0;const t=setTimeout(()=>fail(408),uploadMs);
     const fail=e=>{clearTimeout(t);req.removeAllListeners('data');req.resume();no(e)};
@@ -113,7 +121,7 @@ function createApp({db:file=':memory:',now=Date.now,trustProxy=false,quota=500e6
     try{
     const read_=req.method==='GET'||req.method==='HEAD',asked=String(req.url).split('?')[0];
     if(read_&&asked==='/healthz'){try{db.prepare('SELECT 1 FROM shares LIMIT 1').get()}catch{return send(res,503,{ok:false})}return send(res,200,{ok:true})}
-    if(read_&&asked==='/readyz'){const ok=ready();return send(res,ok?200:503,{ok})}
+    if(read_&&asked==='/readyz'){const ok=!unready();return send(res,ok?200:503,{ok})}
     if(read_&&files[asked]){const[f,t]=files[asked];let a=assets.get(asked);
       if(!a){const body=Buffer.from(page(f,t));a={body,gz:/^(text|image\/svg|application\/manifest)/.test(t)&&body.length>1024?zlib.gzipSync(body,{level:9}):null,tag:sha(body).slice(0,20)};assets.set(asked,a)}
       const zip=a.gz&&/\bgzip\b/.test(String(req.headers['accept-encoding']||'')),etag='"'+a.tag+(zip?'-gz':'')+'"';
@@ -132,9 +140,11 @@ function createApp({db:file=':memory:',now=Date.now,trustProxy=false,quota=500e6
       if(!Number.isInteger(len)){res.setHeader('Connection','close');return send(res,411,{error:'Length required.'})}
       if(len>LIMIT)throw 413;
       let total=0;for(const v of uploading.values())total+=v;
-      if(mine>=2||total>=maxUploads||inflight+len>maxInflight)return busy(res,'The server is busy. Try again shortly.');
-      uploading.set(ip,mine+1);inflight+=len;
-      try{b=await read(req,LIMIT)}finally{inflight-=len;const left=(uploading.get(ip)||1)-1;if(left)uploading.set(ip,left);else uploading.delete(ip)}
+      // Small uploads (text) have their own places, so that a few slow large ones cannot keep everyone out.
+      const light=smallSlots>0&&len<=65536;
+      if(mine>=2||(light?small>=smallSlots:total-small>=maxUploads)||inflight+len>maxInflight)return busy(res,'The server is busy. Try again shortly.');
+      uploading.set(ip,mine+1);inflight+=len;if(light)small++;
+      try{b=await read(req,LIMIT)}finally{inflight-=len;if(light)small--;const left=(uploading.get(ip)||1)-1;if(left)uploading.set(ip,left);else uploading.delete(ip)}
     }else b=await read(req,4096);
     if(!b||typeof b!=='object')throw 400;sweep();
     if(req.url==='/api/shares'){
@@ -142,6 +152,8 @@ function createApp({db:file=':memory:',now=Date.now,trustProxy=false,quota=500e6
       for(const[k0,v]of replies){if(v.until>now()&&replies.size<=1000)break;replies.delete(k0)}
       if(again&&replies.has(again))return send(res,201,replies.get(again).out);
       if(bump('c'+ip,600000)>20)return send(res,429,{error:'Too many shares. Try again later.'});
+      // One customer is often given thousands of IPv6 /64 blocks, so the whole /48 has a ceiling too.
+      if(ip.endsWith('::/64')&&bump('C'+ip.split(':').slice(0,3).join(':'),600000)>100)return send(res,429,{error:'Too many shares. Try again later.'});
       // A wrong type must not silently create a share with less protection than was asked for.
       if((b.password!=null&&typeof b.password!=='string')||(b.once!=null&&typeof b.once!=='boolean'))return send(res,400,{error:'Invalid request.'});
       const items=b.items;let size=0;
@@ -189,6 +201,8 @@ function createApp({db:file=':memory:',now=Date.now,trustProxy=false,quota=500e6
       if(res.destroyed)return;
       const mine=fetching.get(ip)||0;
       if(downloads>=maxDownloads||mine>=addrDownloads)return busy(res,'The server is busy. Try again shortly.');
+      // Opening the same share again and again must not use unlimited bandwidth. Checked before anything is used up.
+      if(used_('d'+ip)>=downloadBudget)return send(res,429,{error:'Too much downloaded from your network. Wait a few minutes.'});
       // Decrypted before anything is deleted, so a damaged row cannot use up a one-time share.
       const items=JSON.parse(unseal(r.items,used,c,id));
       downloads++;fetching.set(ip,mine+1);res.once('close',()=>{downloads--;const left=fetching.get(ip)-1;if(left)fetching.set(ip,left);else fetching.delete(ip)});res.setTimeout(60000,()=>res.destroy());
@@ -205,6 +219,7 @@ function createApp({db:file=':memory:',now=Date.now,trustProxy=false,quota=500e6
         return v?[{id,x:r.expires,left:remaining}]:[];
       });
       if(gone)return send(res,404,{error:r.once?'Already retrieved.':'No clipboard found. Check the code; it may have expired.'});
+      bump('d'+ip,600000,r.items.length);
       return send(res,200,{items,expires:r.expires,once:!!r.once,...(remaining===null?{}:{remaining})});
     }
     if(req.url==='/api/status'){
@@ -243,9 +258,11 @@ function readConfig(env){
   keyRing(env.DATA_KEY,env.DATA_KEY_PREVIOUS);
   const minFreeMB=Number(env.MIN_FREE_MB||100);
   if(!(minFreeMB>=0))throw Error('MIN_FREE_MB must be 0 or more.');
+  const downloadMB=Number(env.DOWNLOAD_MB_PER_10MIN||2000);
+  if(!(downloadMB>0))throw Error('DOWNLOAD_MB_PER_10MIN must be more than 0.');
   if(env.TRUST_PROXY==='1'&&!['127.0.0.1','::1','localhost'].includes(host||''))warnings.push('TRUST_PROXY=1 while listening beyond this machine: anyone who can reach the port can choose the address limits apply to.');
   if(url?.protocol==='https:'&&!env.DATA_KEY)warnings.push('DATA_KEY is not set: a copy of the database would be readable.');
-  return{port,host,warnings,options:{db:env.DB_PATH||'clipboard.db',trustProxy:env.TRUST_PROXY==='1',publicUrl:env.PUBLIC_URL,minFree:minFreeMB*1e6,ledger:env.LEDGER_PATH,dataKey:env.DATA_KEY,previousDataKeys:env.DATA_KEY_PREVIOUS,statsMs:300000}};
+  return{port,host,warnings,options:{db:env.DB_PATH||'clipboard.db',trustProxy:env.TRUST_PROXY==='1',publicUrl:env.PUBLIC_URL,minFree:minFreeMB*1e6,ledger:env.LEDGER_PATH,downloadBudget:downloadMB*1e6,smallSlots:16,dataKey:env.DATA_KEY,previousDataKeys:env.DATA_KEY_PREVIOUS,statsMs:300000}};
 }
 module.exports={createApp,netKey,codeIds,keyRing,parseKey,norm,readConfig};
 if(require.main===module){

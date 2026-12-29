@@ -17,7 +17,7 @@ Body: `{code, owner}`. 200 `{ok:true}`, or 404.
 Body: `{shares:[{code, owner}]}` (30 at most). 200: `{active:[boolean]}`.
 
 ## Other
-`GET /healthz` and `GET /readyz` return `{"ok":true}` or 503. Every reply has `X-Request-ID`. A full or nearly full disk, or full storage, answers 507; opening and revoking still work while new shares are refused.
+`GET /healthz` and `GET /readyz` return `{"ok":true}` or 503. Every reply has `X-Request-ID`. A network that opens more than its ten-minute allowance gets 429; a single-open share refused this way is not used up. A full or nearly full disk, or full storage, answers 507; opening and revoking still work while new shares are refused.
 
 ## Limits
 14 MB request body (4 KB for calls other than create), 200,000 characters per text item, 10 MB of files per share, 50 MB stored per network, 500 MB and 1,000 shares in total. Per network: 20 creates per 10 minutes, 10 failed opens per minute, 30 status calls per minute. Per share: 20 wrong passwords per 15 minutes. A network is one IPv4 address or one IPv6 /64.
