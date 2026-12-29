@@ -2,7 +2,7 @@ import ssl, urllib.request
 # Browser tests. Needs: pip install -r requirements-test.txt, and a fresh server (npm start).
 # Accessibility checks also run when axe-core is installed (npm ci).
 # The server allows 20 new shares per 10 minutes per address, so restart it between runs.
-import io, json, os, re, shutil, subprocess, wave, zipfile, struct, zlib
+import io, json, os, re, shutil, subprocess, sys, wave, zipfile, struct, zlib
 import zxingcpp
 from playwright.sync_api import sync_playwright, expect
 
@@ -75,6 +75,15 @@ with sync_playwright() as p:
         if pw is not None: g.fill('#pw', pw)
         g.press('#pw' if pw is not None else '#code', 'Enter')
     def clip(g): return g.evaluate('navigator.clipboard.readText()')
+    def new_share(g):
+        g.locator('#ticket').get_by_role('button', name='New share').click()
+        try: expect(g.locator('#composer')).to_be_visible()
+        except AssertionError:
+            # Seen once in WebKit and not explained: say what the page looked like. No second try.
+            print('composer not shown:', g.evaluate("""({ composer: document.querySelector('#composer').hidden, ticket: document.querySelector('#ticket').hidden,
+                display: getComputedStyle(document.querySelector('#composer')).display, tab: document.querySelector('[aria-selected=true]')?.id,
+                text: document.querySelector('#ticket').textContent.slice(0, 80) })"""), file=sys.stderr)
+            raise
 
     ctx = context(); a = open_page(ctx)
     # Empty states, keyboard tabs
@@ -188,7 +197,7 @@ with sync_playwright() as p:
     receive(r, once); expect(r.locator('#getError')).to_contain_text('No clipboard')
 
     # History: statuses, search, QR without losing a draft, revoke, clear
-    a.click('text=New share'); a.locator('#items textarea').fill('to revoke'); gone = create(a); a.click('text=New share')
+    new_share(a); a.locator('#items textarea').fill('to revoke'); gone = create(a); new_share(a)
     a.locator('#items textarea').fill('unsent draft')
     a.click('#tab-history'); rows = a.locator('#recent li'); expect(rows).to_have_count(4)
     expect(rows.filter(has_text=once)).to_contain_text('Opened or removed')
@@ -264,7 +273,14 @@ with sync_playwright() as p:
     g = c.new_page(); g.on('pageerror', lambda e: errors.append(str(e))); g.goto(U + '/')
     rows = g.locator('#clips li.clip')
     # The draft survives a reload, and clearing removes it
-    g.locator('#items textarea').fill('draft survives'); g.wait_for_timeout(600); g.reload()
+    g.locator('#items textarea').fill('draft survives')
+    # Saving is delayed and then written by the browser, which can be slow on a first visit: wait for it, not for a fixed time.
+    stored = lambda: g.evaluate('Library.draft.get().then(d => (d?.items ?? []).map(i => i.text))')
+    for _ in range(100):
+        if stored() == ['draft survives']: break
+        g.wait_for_timeout(100)
+    assert stored() == ['draft survives'], 'the draft was never saved'
+    g.reload()
     expect(g.locator('#items textarea')).to_have_value('draft survives')
     g.click('#saveDraft'); expect(g.locator('#msg')).to_contain_text('Saved 1 item')
     g.click('#saveDraft'); expect(g.locator('#msg')).to_contain_text('Already in your library')

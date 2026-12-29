@@ -24,3 +24,8 @@ The server still sends the header (why: SECURITY_ARCHITECTURE.md) and `test/ui-a
 `test/hardening.test.js` covers key rotation, slow readers, readiness, logs, configuration, backup. `test/restore.test.js` covers what a restore may and may not bring back. After changing test tools run `npm ci` and `npm audit`; Python tools are in `requirements-test.txt`.
 
 Not covered by automation: real phones and cameras, Safari on Apple hardware, screen readers, a real host, and PDF rendering (only the hand-off to the browser viewer is checked).
+
+## Intermittent browser failures seen on 28 December (CI run 52302039654)
+Both passed when rerun and on the next push, so a passing rerun does not settle them.
+- Firefox, draft after reload: the test slept 600 ms and assumed the draft was saved. It now waits for the stored draft, then reloads. A person who reloads within a second of typing on a slow device can lose those last words; unchanged.
+- WebKit, composer not visible after "New share": **cause unknown**. The test now prints the page state if it recurs; it does not retry.
