@@ -28,6 +28,8 @@ Schema changes so far only add tables, indexes or a defaulted column. Rolling ba
 ## Invalidation ledger
 `ledger.js` keeps `<DB_PATH>.ledger` (or `LEDGER_PATH`): an append-only list of shares revoked, removed or used up, holding hashed ids and expiry times only. The entry is flushed to disk before the database commits and before anyone is answered. Every start applies it to the database, so an older copy cannot bring those shares back. If the ledger is missing, damaged, older than the database or belongs to another one, every share is held: kept and revocable, but answered as not found until the operator releases or discards it. A write either lands whole or is cut off again. Once the file passes 1 MB, a timer merges entries and drops those a week past expiry. The database remembers where its ledger is, so a second process given another path refuses to start, and every change first checks that the file is still the right one.
 
+The server checks the database at start and will not run on a damaged one. Restore with `admin.js restore`, which moves the old database and its journal aside; copying a backup over by hand can leave a journal that damages or undoes it.
+
 ## File storage
 
 File bytes are base64 inside `shares.items`. `secure_delete` and full auto-vacuum are on, so deleted content is overwritten and space is returned. Backups and disk snapshots are outside the app's control.

@@ -9,6 +9,8 @@ Current focus (owner brief, 27 Dec): security, reliability and operations milest
 - [ ] Deployment (needs hosting and approval), then checks on a real host
 - [ ] Operator name, contact, licence and security contact
 
+- [x] Crash at every ledger step; safe restore command; flood limits and readiness alerts (29 Dec)
+- [ ] Explain the WebKit "composer not visible" failure if it recurs (docs/TESTING.md)
 - [ ] Edge WAF/DDoS service, log shipping and alert delivery
 - [x] Install and recovery rehearsed on a throwaway virtual machine (docs/REHEARSAL.md, level A)
 - [ ] Rehearse install and recovery on a real host (level B)
