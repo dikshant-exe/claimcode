@@ -92,6 +92,7 @@ mkdir -p /etc/systemd/system/claimcode.service.d
 cat >/etc/systemd/system/claimcode.service.d/ledger.conf <<'CONF'
 [Unit]
 RequiresMountsFor=/var/lib/private/claimcode-ledger
+AssertPathIsMountPoint=/var/lib/private/claimcode-ledger
 [Service]
 StateDirectory=claimcode-ledger
 Environment=LEDGER_PATH=/var/lib/claimcode-ledger/shares.ledger
@@ -109,9 +110,11 @@ check 'after restore, it stays revoked' "[ $(open_status "$moved") = 404 ]"
 check 'and nothing is held' "admin held | grep -q '^0 '"
 check 'the operator tool finds the ledger by itself' "{ admin remove $(jq -r .code <<<"$kept")x 2>&1 || true; } | grep -q recorded"
 
-check 'without its volume the service does not start' "systemctl stop claimcode && mv /var/lib/private/claimcode-ledger /root/ledger-mount-moved 2>/dev/null; umount /var/lib/private/claimcode-ledger 2>/dev/null || umount /root/ledger-mount-moved; ! timeout 60 systemctl start claimcode"
-mkdir -p /var/lib/private/claimcode-ledger; rm -rf /etc/systemd/system/claimcode.service.d
-check 'with the volume gone and the drop-in removed, it starts and holds the shares' "systemctl daemon-reload && systemctl reset-failed claimcode && systemctl start claimcode && wait_ready && [ $(open_status "$kept") = 404 ]"
+systemctl stop claimcode; umount /var/lib/private/claimcode-ledger
+check 'without its volume the service does not start' '! timeout 60 systemctl start claimcode && ! systemctl is-active claimcode'
+systemctl stop claimcode; rm -rf /etc/systemd/system/claimcode.service.d; systemctl daemon-reload; systemctl reset-failed claimcode; systemctl start claimcode
+check 'with the drop-in removed and no ledger, it starts' 'wait_ready'
+check 'and holds the shares' "[ \$(open_status '$kept') = 404 ]"
 admin release >/dev/null
 
 echo '== monitoring'

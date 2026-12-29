@@ -32,11 +32,12 @@ The service runs under a user that systemd picks, so the folder must be one syst
 
     [Unit]
     RequiresMountsFor=/var/lib/private/claimcode-ledger
+    AssertPathIsMountPoint=/var/lib/private/claimcode-ledger
     [Service]
     StateDirectory=claimcode-ledger
     Environment=LEDGER_PATH=/var/lib/claimcode-ledger/shares.ledger
 
-Stop the service, **move** (do not copy) `clipboard.db.ledger` to `shares.ledger` on the volume, then `systemctl daemon-reload && systemctl start claimcode`. `RequiresMountsFor` keeps the service from starting without the volume.
+Stop the service, **move** (do not copy) `clipboard.db.ledger` to `shares.ledger` on the volume, then `systemctl daemon-reload && systemctl start claimcode`. Put the volume in `/etc/fstab` so it is mounted at boot. `AssertPathIsMountPoint` is what keeps the service from starting without it: `RequiresMountsFor` alone does not when the volume has no fstab entry (found in the rehearsal).
 
 ## What to do when something is lost
 | Lost or damaged | Do | Result |

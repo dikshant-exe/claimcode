@@ -59,6 +59,7 @@ The reviewer also removed parts of the code to see whether tests noticed. Tests 
 | 29 | Medium | two slow uploaders took all four places, blocking text shares | separate places for small uploads | same |
 | 30 | Low | one customer's many IPv6 blocks each had a full allowance | /48 ceiling on new shares | same |
 | 31 | Low | losing readiness was not logged | `not_ready` line, new alerts, health timer | same, and the rehearsal |
+| 32 | Medium | the documented drop-in let the service start without the ledger volume (shares were then held, but a revoke would go to the wrong disk) | `AssertPathIsMountPoint` | the rehearsal |
 
 Every ledger write, replacement, compaction, repair and discard was interrupted at each step (`test/crash.test.js`): no case was found where an ended share returned or a good one was lost. An upload slot attack from many addresses and a traffic flood remain open (docs/DEPLOYMENT_SECURITY.md).
 
