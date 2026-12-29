@@ -1,5 +1,5 @@
 name: Page load stress
-# Run by hand, or by changing the stress test (last run for: the restore ledger). Not part of the normal checks.
+# Run by hand, or by changing the stress test (last run for: flood limits and recovery). Not part of the normal checks.
 on:
   workflow_dispatch:
   push:
