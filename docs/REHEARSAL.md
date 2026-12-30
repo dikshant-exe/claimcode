@@ -11,7 +11,7 @@ Two levels. Do not mistake the first for the second.
     gh workflow run rehearsal.yml --ref beta
 Or, on a machine you will throw away: `sudo env "PATH=$PATH" REHEARSAL_ON_DISPOSABLE_MACHINE=yes scripts/rehearse.sh` from the repository root. It changes `/etc`, `/opt` and `/var/lib`.
 
-It checks: non-root service, file permissions, loopback-only port, HTTPS redirect and HSTS, forged `X-Forwarded-For`, blocked outgoing traffic, restart, crash recovery, graceful stop, backup, `admin.js restore`, a lost ledger, the ledger on its own volume, a missing volume, the health timer, a bad key and log privacy. The same workflow first runs `scripts/reliability.mjs` (kill -9, locked database, slow clients, full storage, concurrency, backup, full disk).
+It checks: non-root service, file permissions, loopback-only port, HTTPS redirect and HSTS, forged `X-Forwarded-For`, blocked outgoing traffic, restart, crash recovery, graceful stop, backup, `admin.js restore`, a lost ledger, the ledger on its own volume, a missing volume, the health timer, alert delivery to a local receiver, a bad key and log privacy. The same workflow first runs `scripts/reliability.mjs` (kill -9, locked database, slow clients, full storage, concurrency, backup, full disk).
 
 ## Level B checklist
 Record the date, the commit and the result of each line. Anything not done stays unchecked.
@@ -39,7 +39,32 @@ Record the date, the commit and the result of each line. Anything not done stays
 - [ ] Reboot. The service returns by itself and an earlier share opens.
 - [ ] `systemctl kill -s KILL claimcode`. It returns by itself.
 - [ ] Back up, revoke a share, restore with `admin.js restore`. The revoked share stays revoked.
-- [ ] With the health timer enabled, stop the service: your notifier reaches you.
+- [ ] With the health timer and `claimcode-alert.service` set up, `systemctl stop claimcode`: the message reaches your phone within two minutes.
 - [ ] Load test against a throwaway database: `node scripts/load.mjs http://127.0.0.1:3000`.
 - [ ] The uptime monitor on `/healthz` alerts when the service is stopped, and a disk-space alert exists.
 - [ ] `journalctl -u claimcode` and nginx logs contain no codes or content.
+
+## Level B commands
+Run as root on the real host, from `/opt/claimcode`. Use test shares only. `adm` reads the service's settings:
+
+    adm() { (set -a; . /etc/claimcode.env; DB_PATH=/var/lib/claimcode/clipboard.db node scripts/admin.js "$@"); }
+
+**Configuration check.** `echo DATA_KEY=wrong > /tmp/bad.env; (set -a; . /tmp/bad.env; PORT=0 node server.js)` must print `Configuration: DATA_KEY ...` and exit, without repeating the value.
+
+**Certificate.** `certbot certonly --webroot` or `--nginx` for your domain, then from another computer `openssl s_client -connect your-domain:443 -servername your-domain </dev/null | grep 'Verify return code'` must show `0 (ok)`.
+
+**Separate ledger disk.** Format it, add it to `/etc/fstab`, mount it at `/var/lib/private/claimcode-ledger`, then follow "Keeping the ledger on another disk" in BACKUP_AND_RECOVERY.md.
+
+**Missing disk.** `systemctl stop claimcode && umount /var/lib/private/claimcode-ledger && systemctl start claimcode` must fail. `mount -a && systemctl start claimcode` must work. Then detach the disk in the provider's console and reboot: the service must stay down and the alert arrive.
+
+**Interrupted operations.** Make a share, revoke it, and in the same second `systemctl kill -s KILL claimcode`. It restarts; the code stays gone.
+
+**Power loss.** Make a share and revoke another, then use the provider's hard reset (not reboot). After boot: the first opens, the second does not, `adm verify /var/lib/claimcode/clipboard.db` says intact.
+
+**Backup and restore.** `adm backup /root/b.db`; revoke a share; `systemctl stop claimcode; adm restore /root/b.db; systemctl start claimcode`; the share stays revoked. Delete `/root/b.db` and the `.before-restore-*` files.
+
+**Rollback of code.** Note the commit (`git rev-parse HEAD`). Deploy the previous one over it, restart, open an existing share, then return. Never restore a backup across a version without the ledger (deploy/README.md).
+
+**Rollback of the whole disk** (a provider snapshot). After restoring it, run `adm hold` before the service takes traffic: the ledger went back too.
+
+Record for each: date, commit, what you saw. A line without that stays unchecked.

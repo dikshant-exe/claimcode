@@ -14,7 +14,7 @@ These steps have **not** yet been run on a real host.
 ## Before opening it to people
 - Work through [the rehearsal checklist](../docs/REHEARSAL.md).
 - Point an uptime monitor at `/healthz` from outside.
-- On the server, `cp deploy/claimcode-health.* /etc/systemd/system/ && systemctl enable --now claimcode-health.timer`. It fails when new shares cannot be taken; add an `OnFailure=` notifier so that someone hears.
+- On the server, put your webhook in `/etc/claimcode-alert.env` (`ALERT_URL=https://...`, mode 600), then `cp deploy/claimcode-health.* deploy/claimcode-alert.service /etc/systemd/system/ && systemctl daemon-reload && systemctl enable --now claimcode-health.timer`. While the service cannot take shares you get a message every minute. Test it by stopping the service.
 - Read `docs/BACKUP_AND_RECOVERY.md` before backing anything up, and `docs/DEPLOYMENT_SECURITY.md` for the firewall and edge service.
 
 ## Running it

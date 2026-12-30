@@ -118,11 +118,26 @@ check 'and holds the shares' "[ \$(open_status '$kept') = 404 ]"
 admin release >/dev/null
 
 echo '== monitoring'
-cp deploy/claimcode-health.service deploy/claimcode-health.timer /etc/systemd/system/ && systemctl daemon-reload
+cp deploy/claimcode-health.service deploy/claimcode-health.timer deploy/claimcode-alert.service /etc/systemd/system/
+# A receiver on this machine stands in for the operator's webhook.
+cat >/root/sink.py <<'PY'
+import http.server
+class H(http.server.BaseHTTPRequestHandler):
+    def do_POST(self):
+        open('/root/alerts.txt','a').write(self.rfile.read(int(self.headers['Content-Length'])).decode()+'\n'); self.send_response(200); self.end_headers()
+    def log_message(self,*a): pass
+http.server.HTTPServer(('127.0.0.1',3999),H).serve_forever()
+PY
+python3 -I /root/sink.py & sink=$!
+echo 'ALERT_URL=http://127.0.0.1:3999/' >/etc/claimcode-alert.env && chmod 600 /etc/claimcode-alert.env && systemctl daemon-reload
 check 'the health check passes while the service is well' 'systemctl start claimcode-health.service'
 check 'the timer can be enabled' 'systemctl enable --now claimcode-health.timer && systemctl is-active claimcode-health.timer'
 systemctl stop claimcode
+check 'no alert while the service is well' '[ ! -s /root/alerts.txt ]'
 check 'the health check fails when the service is down' '! systemctl start claimcode-health.service'
+sleep 3
+check 'and the alert arrives at the receiver' "jq -e '.text | test(\"not ready\")' /root/alerts.txt"
+kill $sink
 systemctl reset-failed claimcode claimcode-health.service; systemctl start claimcode; wait_ready
 
 echo '== bad configuration and logs'

@@ -1,7 +1,8 @@
 # Fails when the server cannot take new shares. `systemctl --failed` shows it, and the journal says why.
-# To be told about it, add your own notifier: OnFailure=your-alert.service
+# To be told about it, set up claimcode-alert.service (deploy/README.md).
 [Unit]
 Description=Claimcode readiness check
+OnFailure=claimcode-alert.service
 
 [Service]
 Type=oneshot

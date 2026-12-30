@@ -1,0 +1,11 @@
+# Sends one message when the readiness check fails. Put the address of your chat or paging webhook in
+# /etc/claimcode-alert.env (mode 600):   ALERT_URL=https://...
+# It receives a JSON body with a "text" field, which most chat webhooks accept.
+[Unit]
+Description=Tell the operator that Claimcode is not ready
+
+[Service]
+Type=oneshot
+EnvironmentFile=/etc/claimcode-alert.env
+ExecStart=/usr/bin/curl -fsS --max-time 20 --retry 3 -H "Content-Type: application/json" -d '{"text":"Claimcode on %H is not ready. Run: journalctl -u claimcode -n 50"}' ${ALERT_URL}
+DynamicUser=yes
