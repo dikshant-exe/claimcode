@@ -53,7 +53,7 @@ Run as root on the real host, from `/opt/claimcode`. Use test shares only. `adm`
 
 **Certificate.** `certbot certonly --webroot` or `--nginx` for your domain, then from another computer `openssl s_client -connect your-domain:443 -servername your-domain </dev/null | grep 'Verify return code'` must show `0 (ok)`.
 
-**Separate ledger disk.** Format it, add it to `/etc/fstab`, mount it at `/var/lib/private/claimcode-ledger`, then follow "Keeping the ledger on another disk" in BACKUP_AND_RECOVERY.md.
+**Separate ledger disk.** Format it, add it to `/etc/fstab`, mount it at `/var/lib/private/claimcode-ledger`, then follow "Ledger on its own volume" in BACKUP_AND_RECOVERY.md.
 
 **Missing disk.** `systemctl stop claimcode && umount /var/lib/private/claimcode-ledger && systemctl start claimcode` must fail. `mount -a && systemctl start claimcode` must work. Then detach the disk in the provider's console and reboot: the service must stay down and the alert arrive.
 
