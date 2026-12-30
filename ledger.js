@@ -4,6 +4,7 @@
 // (lost, older, damaged or someone else's), the shares in it are held: kept, but not served.
 // It holds row ids (hashes) and expiry times. No codes, content, keys or addresses.
 const fs=require('node:fs'),path=require('node:path'),crypto=require('node:crypto');
+const {DatabaseSync}=require('node:sqlite');
 
 /** The real location, following links, also for a file that does not exist yet. */
 function canonical(file){
@@ -149,4 +150,25 @@ function prune(db,file,now){
   transaction(db,()=>{check(db,file);const found=read(file);if(found&&!found.damaged)write(file,found.id,found.seq,compact(found.events).filter(e=>e.x>now-7*864e5))});
 }
 
-module.exports={reconcile,invalidate,prune,read,tables,check,canonical};
+/**
+ * How `restore` knows a server is running: every server holds a shared lock on <database>.running for as long
+ * as it lives, and a restore needs that lock to itself. The operating system drops it when a process dies,
+ * however it dies, so there is no stale state to clean up. The file stays empty. Close the result to let go.
+ * Returns null when the other side holds it.
+ */
+function runningLock(dbFile,exclusive){
+  const file=canonical(dbFile)+'.running',made=!fs.existsSync(file);
+  if(made){
+    fs.closeSync(fs.openSync(file,'a',0o600));
+    // A restore run as root must not leave a file the service user cannot open.
+    if(process.getuid?.()===0){const{uid,gid}=fs.statSync(path.dirname(file));fs.chownSync(file,uid,gid)}
+  }
+  const lock=new DatabaseSync(file);
+  try{
+    lock.exec('PRAGMA busy_timeout=2000');
+    if(exclusive)lock.exec('BEGIN EXCLUSIVE');else{lock.exec('BEGIN');lock.prepare('SELECT COUNT(*) FROM sqlite_master').get()}
+    return lock;
+  }catch(e){lock.close();if(e.errcode===5)return null;throw e}
+}
+
+module.exports={reconcile,invalidate,prune,read,tables,check,canonical,runningLock};

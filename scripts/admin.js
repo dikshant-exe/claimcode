@@ -11,7 +11,7 @@
 const {DatabaseSync}=require('node:sqlite');
 const fs=require('node:fs');
 const {codeIds,keyRing,norm}=require('../server');
-const {invalidate,tables}=require('../ledger');
+const {invalidate,tables,runningLock}=require('../ledger');
 const [command,value='']=process.argv.slice(2);
 const file=(command==='verify'&&value)||process.env.DB_PATH||'clipboard.db';
 const fail=(message,status=2)=>{console.error(message);process.exit(status)};
@@ -23,6 +23,9 @@ if(command==='restore'){
     try{if(/** @type {any} */(copy.prepare('PRAGMA integrity_check').get()).integrity_check!=='ok')throw Error('it is damaged');copy.prepare('SELECT COUNT(*) FROM shares').get()}finally{copy.close()}
   }catch(e){fail('Not restored: '+value+' cannot be used ('+e.message+').',1)}
   process.umask(0o077);
+  // Held until this process ends, so that a server cannot start half way through.
+  let alone;try{alone=runningLock(file,true)}catch(e){fail('Not restored: cannot tell whether the server is running ('+e.message+'). Nothing was changed.',1)}
+  if(!alone)fail('Not restored: the server is running on '+file+' (or another restore is). Stop it first, for example `systemctl stop claimcode`, then run this again. Nothing was changed.',1);
   const aside='.before-restore-'+Date.now(),next=file+'.restoring';
   fs.copyFileSync(value,next);fs.chmodSync(next,0o600);
   // The service runs under its own user, which owns the folder.

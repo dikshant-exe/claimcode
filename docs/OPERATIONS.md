@@ -55,3 +55,5 @@ Replace the files and restart; requests in flight get 10 seconds. The schema onl
 
 ## Growing
 One process and one SQLite file is deliberate. More than one server would need a shared database (and object storage for larger files), rate counters that all servers see, and a way to route and fail over. Several regions add replication lag that could let a one-time share open twice, so writes would need one home region. None of this is built.
+
+`admin.js restore` refuses while a server has the database open. Stop the service first (`systemctl stop claimcode`).

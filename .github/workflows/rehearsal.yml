@@ -20,4 +20,14 @@ jobs:
           sudo mkdir /mnt/small && sudo mount -t tmpfs -o size=12m,mode=1777 tmpfs /mnt/small
           FULL_DISK_DIR=/mnt/small node scripts/reliability.mjs
       - run: sudo apt-get update -q && sudo apt-get install -yq nginx jq
+      # Some runners already have a process on 127.0.0.2:443. Make every run face it, and check that it really is
+      # what stops an nginx bound to every address.
+      - name: Occupy 127.0.0.2 port 443
+        run: |
+          sudo ss -Hltn 'src 127.0.0.2 and sport = :443' | grep -q . || { sudo sh -c 'setsid python3 -I -c "import socket,time;s=socket.socket();s.bind((\"127.0.0.2\",443));s.listen();time.sleep(3600)" >/dev/null 2>&1 &'; sleep 1; }
+          sudo ss -Hltnp 'sport = :443'
+          sudo python3 -I -c 'import socket,sys
+          try: socket.socket().bind(("0.0.0.0",443))
+          except OSError as e: print("binding every address fails:",e); sys.exit(0)
+          sys.exit("the listener is not in the way")'
       - run: sudo env "PATH=$PATH" REHEARSAL_ON_DISPOSABLE_MACHINE=yes scripts/rehearse.sh

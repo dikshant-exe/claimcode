@@ -8,3 +8,6 @@ __pycache__/
 *.zip
 .taste-skill/
 !.env.example
+*.ledger
+*.running
+*.before-restore-*

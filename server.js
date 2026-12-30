@@ -27,7 +27,16 @@ const netKey=ip=>{const v4=ip.replace(/^::ffff:(?=\d+\.)/i,'');if(!net.isIPv6(v4
   const[head,tail]=v4.split('%')[0].split('::'),a=head?head.split(':'):[],b=tail?tail.split(':'):[];
   const all=tail===undefined?a:[...a,...Array(Math.max(0,8-a.length-b.length)).fill('0'),...b];
   return all.slice(0,4).map(g=>parseInt(g,16).toString(16)).join(':')+'::/64'};
-function createApp({db:file=':memory:',now=Date.now,trustProxy=false,quota=500e6,perAddr=50e6,maxShares=1000,publicUrl='',dataKey='',maxUploads=4,maxInflight=40e6,maxDownloads=8,addrDownloads=4,uploadMs=30000,previousDataKeys='',downloadMs=600000,minFree=100e6,statsMs=0,ledger:ledgerPath='',sweepMs=60000,downloadBudget=2e9,smallSlots=0,perAddrShares=100}={}){
+/** Holds the lock that keeps `admin.js restore` away for as long as this server is open. */
+function createApp(options={}){
+  const file=options.db??':memory:';
+  const running=file===':memory:'?null:ledger.runningLock(file,false);
+  if(file!==':memory:'&&!running)throw Error('Configuration: a restore of this database is in progress. Start the server when it has finished.');
+  let server;try{server=buildApp(options)}catch(e){running?.close();throw e}
+  server.on('close',()=>running?.close());
+  return server;
+}
+function buildApp({db:file=':memory:',now=Date.now,trustProxy=false,quota=500e6,perAddr=50e6,maxShares=1000,publicUrl='',dataKey='',maxUploads=4,maxInflight=40e6,maxDownloads=8,addrDownloads=4,uploadMs=30000,previousDataKeys='',downloadMs=600000,minFree=100e6,statsMs=0,ledger:ledgerPath='',sweepMs=60000,downloadBudget=2e9,smallSlots=0,perAddrShares=100}={}){
   const key=parseKey(dataKey),ring=keyRing(dataKey,previousDataKeys),secure=/^https:/i.test(publicUrl||'');
   const db=new DatabaseSync(file);
   db.exec('PRAGMA busy_timeout=2000');
@@ -231,7 +240,11 @@ function createApp({db:file=':memory:',now=Date.now,trustProxy=false,quota=500e6
       if(bump('s'+ip,60000)>30)return send(res,429,{error:'Too many requests. Wait a minute.'});
       if(!Array.isArray(b.shares)||b.shares.length>30)return send(res,400,{error:'Invalid request.'});
       const find=db.prepare('SELECT 1 FROM shares WHERE id=? AND owner=? AND expires>?');
-      return send(res,200,{active:b.shares.map(x=>codeIds(norm(x?.code),...ring).some(id=>!!find.get(id,sha(str(x?.owner)),now())))});
+      // Revoked, used up and expired shares are all 'gone': nothing about an ended share is kept to tell them apart.
+      const state=b.shares.map(x=>{const id=codeIds(norm(x?.code),...ring).find(id=>!!find.get(id,sha(str(x?.owner)),now()));
+        return id===undefined?'gone':isHeld(id)?'held':'active'});
+      // A held share may be served again, so it is neither true nor false: senders' pages record false as ended for good.
+      return send(res,200,{active:state.map(s=>s==='held'?null:s==='active'),state});
     }
     if(req.url==='/api/revoke'){
       if(bump('v'+ip,60000)>60)return send(res,429,{error:'Too many requests. Wait a minute.'});

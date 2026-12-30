@@ -11,7 +11,10 @@ Two levels. Do not mistake the first for the second.
     gh workflow run rehearsal.yml --ref beta
 Or, on a machine you will throw away: `sudo env "PATH=$PATH" REHEARSAL_ON_DISPOSABLE_MACHINE=yes scripts/rehearse.sh` from the repository root. It changes `/etc`, `/opt` and `/var/lib`.
 
-It checks: non-root service, file permissions, loopback-only port, HTTPS redirect and HSTS, forged `X-Forwarded-For`, blocked outgoing traffic, restart, crash recovery, graceful stop, backup, `admin.js restore`, a lost ledger, the ledger on its own volume, a missing volume, the health timer, alert delivery to a local receiver, a bad key and log privacy. The same workflow first runs `scripts/reliability.mjs` (kill -9, locked database, slow clients, full storage, concurrency, backup, full disk).
+It checks: non-root service, file permissions, loopback-only port, HTTPS redirect and HSTS, forged `X-Forwarded-For`, blocked outgoing traffic, restart, crash recovery, graceful stop, backup, `admin.js restore`, a lost ledger, the ledger on its own volume, a missing volume, `restore` refusing while the service runs, the health timer, alert delivery to a local receiver, a bad key and log privacy. The same workflow first runs `scripts/reliability.mjs` (kill -9, locked database, slow clients, full storage, concurrency, backup, full disk).
+
+## The nginx start failure of 30 December (run 52706671661), explained
+Some GitHub runner machines have a process, `outbound-proxy`, listening on `127.0.0.2:443`. nginx then cannot bind `0.0.0.0:443`. Repeating the install on 30 fresh machines (run 52710188810): the 2 that had the process failed with that error, the 28 without it passed. The rehearsal now binds `127.0.0.1` only, and its workflow plants such a listener every time so the case stays covered. `deploy/nginx.conf` is unchanged: on a real host it must listen on all addresses.
 
 ## Level B checklist
 Record the date, the commit and the result of each line. Anything not done stays unchecked.
@@ -38,6 +41,7 @@ Record the date, the commit and the result of each line. Anything not done stays
 ### Failure and recovery, before real users
 - [ ] Reboot. The service returns by itself and an earlier share opens.
 - [ ] `systemctl kill -s KILL claimcode`. It returns by itself.
+- [ ] With the service running, `adm restore` a backup: it refuses and says to stop the service.
 - [ ] Back up, revoke a share, restore with `admin.js restore`. The revoked share stays revoked.
 - [ ] With the health timer and `claimcode-alert.service` set up, `systemctl stop claimcode`: the message reaches your phone within two minutes.
 - [ ] Load test against a throwaway database: `node scripts/load.mjs http://127.0.0.1:3000`.

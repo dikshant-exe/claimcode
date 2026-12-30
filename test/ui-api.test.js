@@ -18,7 +18,7 @@ test('nothing outside the asset list can be read',async t=>{const api=await star
   for(const u of ['/server.js','/../server.js','/%2e%2e/server.js','/fonts/../../server.js','/__proto__','/constructor','/toString'])assert.equal((await fetch(api.base+u)).status,404,u)});
 test('status needs the owner token and returns no content',async t=>{let time=0;const api=await start(t,{now:()=>time});const c=await api('shares',{items,minutes:10});
   const r=await api('status',{shares:[c,{code:c.code,owner:'wrong'},{code:'NOPE',owner:c.owner},null]});
-  assert.deepEqual(r,{status:200,active:[true,false,false,false]});
+  assert.deepEqual(r,{status:200,active:[true,false,false,false],state:['active','gone','gone','gone']});
   time=600001;assert.deepEqual((await api('status',{shares:[c]})).active,[false])});
 test('status shows revoked and opened shares as gone',async t=>{const api=await start(t);
   const a=await api('shares',{items}),b=await api('shares',{items,once:true});await api('revoke',a);await api('retrieve',b);

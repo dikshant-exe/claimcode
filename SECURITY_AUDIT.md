@@ -63,7 +63,10 @@ The reviewer also removed parts of the code to see whether tests noticed. Tests 
 | 33 | High | one IPv4 address could take all 1000 share slots with one-byte shares in about 8 hours, locking everyone out for up to 7 days (reproduced 30 December) | 100 live shares per network | `test/flood.test.js` |
 | 34 | Medium | one IPv6 /48 could fill the store by changing /64 | 200 MB and 400 shares per /48 | same |
 
-Open, low: a held share still shows as active in History. `admin.js restore` does not detect a running server; if one is running, writes fail until it restarts (nothing was lost when tried).
+| # | Severity | Gap | State |
+|---|---|---|---|
+| 35 | Low | `restore` ran under a running server (writes then failed until restart) | fixed: lock held by every server; `test/operations.test.js`, rehearsal |
+| 36 | Low | status called a held share active | **API fixed** (`state`, `active: null`); **page unchanged**, still shows Active until `docs/proposals/held-status-ui.patch` is approved |
 
 Every ledger write, replacement, compaction, repair and discard was interrupted at each step (`test/crash.test.js`): no case was found where an ended share returned or a good one was lost. An upload slot attack from many addresses and a traffic flood remain open (docs/DEPLOYMENT_SECURITY.md).
 

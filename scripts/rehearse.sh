@@ -22,7 +22,9 @@ mkdir -p /opt/claimcode && cp -r . /opt/claimcode/
 printf 'DATA_KEY=%s\n' "$(openssl rand -hex 32)" >/etc/claimcode.env && chmod 600 /etc/claimcode.env
 sed "s#^Environment=.*#& PUBLIC_URL=https://$HOST#" deploy/claimcode.service >/etc/systemd/system/claimcode.service
 openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj "/CN=$HOST" -keyout /etc/ssl/private/$HOST.key -out /etc/ssl/certs/$HOST.crt 2>/dev/null
-sed "s/example\.com/$HOST/g;s#/etc/letsencrypt/live/$HOST/fullchain.pem#/etc/ssl/certs/$HOST.crt#;s#/etc/letsencrypt/live/$HOST/privkey.pem#/etc/ssl/private/$HOST.key#" deploy/nginx.conf >/etc/nginx/conf.d/claimcode.conf
+# This machine is only ever reached over loopback. Binding just that also works on CI runners that have their own
+# process on 127.0.0.2:443, which makes nginx's bind to every address fail with "Address already in use".
+sed "s/listen 80;/listen 127.0.0.1:80;/;s/listen 443 ssl;/listen 127.0.0.1:443 ssl;/;s/example\.com/$HOST/g;s#/etc/letsencrypt/live/$HOST/fullchain.pem#/etc/ssl/certs/$HOST.crt#;s#/etc/letsencrypt/live/$HOST/privkey.pem#/etc/ssl/private/$HOST.key#" deploy/nginx.conf >/etc/nginx/conf.d/claimcode.conf
 systemctl daemon-reload && systemctl enable --now claimcode
 nginx -t && systemctl reload-or-restart nginx || { journalctl -u nginx --no-pager | tail -20; ss -Hltnp 'sport = :80 or sport = :443'; exit 1; }
 wait_ready || { journalctl -u claimcode --no-pager | tail -30; exit 1; }
@@ -69,6 +71,9 @@ admin backup /root/backup.db
 check 'backup verifies' 'admin verify /root/backup.db'
 check 'open the one-time share after the backup' "[ $(open_status "$once") = 200 ]"
 check 'revoke a share after the backup' "[ $(status revoke "$revoked") = 200 ]"
+refused=$(admin restore /root/backup.db 2>&1) && refused="NOT REFUSED $refused"
+check 'restore refuses while the service runs' "grep -q 'Not restored: the server is running' <<<\"\$refused\""
+check 'and the service is untouched' "systemctl is-active claimcode && [ $(open_status "$kept") = 200 ] && ! ls $DB.before-restore-* && ! ls $DB.restoring"
 restore() {
   systemctl stop claimcode
   admin restore /root/backup.db >/dev/null

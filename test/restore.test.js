@@ -42,7 +42,7 @@ test('when '+why+', restored shares are held: kept, not served, still revocable'
   x.restore();lose(x.db);let a=await x.start();
   assert.ok(lines.some(l=>l.includes('restore_hold')&&l.includes(why)),lines.join());
   for(const c of[x.kept,x.revoked,x.once])assert.equal(await a.status(c),404);
-  assert.equal((await a.api('status',{shares:[x.kept]})).active[0],true,'the sender keeps the revoke key');
+  const told=await a.api('status',{shares:[x.kept]});assert.deepEqual([told.active[0],told.state[0]],[null,'held'],'not false, so the sender keeps the revoke key');
   assert.equal((await a.api('revoke',x.three)).status,200,'a held share can still be revoked');
   const fresh=await a.api('shares',{items});assert.equal(await a.status(fresh),200,'new shares work');
   // The hold survives a restart, and the operator decides.

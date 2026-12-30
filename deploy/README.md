@@ -18,6 +18,7 @@ These steps have **not** yet been run on a real host.
 - Read `docs/BACKUP_AND_RECOVERY.md` before backing anything up, and `docs/DEPLOYMENT_SECURITY.md` for the firewall and edge service.
 
 ## Running it
+- If nginx will not start with `bind() ... Address already in use`, something else holds port 80 or 443, possibly on one address only: `ss -ltnp 'sport = :80 or sport = :443'`.
 - Logs: `journalctl -u claimcode`. They contain error messages, not shared content.
 - Remove a reported share with `scripts/admin.js` (see `docs/OPERATIONS.md`).
 - Update: replace the files and `systemctl restart claimcode`. Requests in flight get 10 seconds to finish.

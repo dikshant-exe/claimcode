@@ -48,6 +48,11 @@ Stop the service, **move** (do not copy) `clipboard.db.ledger` to `shares.ledger
 | Whole machine rolled back | `admin.js hold` before starting | all shares held |
 | Data key | nothing can open the sealed shares | start empty with a new key |
 
+## The running-server guard
+While it is open, every server holds a shared lock on `<DB_PATH>.running`, an empty file. `restore` needs that lock to itself and refuses otherwise, changing nothing: stop the service and run it again. The operating system drops the lock when a process dies, so there is never a stale one to delete. **Do not delete the file** while a server runs; that would blind the guard.
+
+It does not detect: a server from before this change, a server on another machine or in a container sharing the folder over a network file system (locks there are unreliable), or a server given a different database path.
+
 ## Checks on the ledger
 The database remembers where its ledger is. The server refuses to start if it is given another path while that file still exists, or if the path is a link to nothing. Before every change it checks that the file is still that ledger and no older than the database; if not, revoking and single opens answer 500 and `/readyz` 503.
 

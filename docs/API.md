@@ -14,7 +14,7 @@ Body: `{code, password?}`. 200: `{items, expires, once, remaining?}`. Errors: 40
 Body: `{code, owner}`. 200 `{ok:true}`, or 404.
 
 ## /api/status
-Body: `{shares:[{code, owner}]}` (30 at most). 200: `{active:[boolean]}`.
+Body: `{shares:[{code, owner}]}` (30 at most). 200: `{active:[true|false|null], state:['active'|'held'|'gone']}`. `held` (kept back after a restore, may be served again) has `active: null`. `gone` covers revoked, used up and expired; they are not told apart.
 
 ## Other
 `GET /healthz` and `GET /readyz` return `{"ok":true}` or 503. Every reply has `X-Request-ID`. A network that opens more than its ten-minute allowance gets 429; a single-open share refused this way is not used up. A full or nearly full disk, or full storage, answers 507; opening and revoking still work while new shares are refused.
