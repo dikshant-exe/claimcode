@@ -1,0 +1,36 @@
+name: WebKitGTK page loads
+# Does the blank page happen outside the test tool? Header on, as served. Run by hand or by changing test/webkitgtk.
+on:
+  workflow_dispatch:
+  push:
+    branches: [beta]
+    paths: ['test/webkitgtk/**', '.github/workflows/webkitgtk.yml']
+permissions:
+  contents: read
+jobs:
+  load:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with: {node-version: 22}
+      - run: sudo apt-get update -qq && sudo apt-get install -y -qq webkit2gtk-driver xvfb xauth && pip install selenium==4.55.0
+      - name: 2500 page loads and 200 "New share" rounds
+        env:
+          WEBKIT_DISABLE_SANDBOX_THIS_IS_DANGEROUS: '1' # local test server only
+          NO_PROXY: localhost
+        run: |
+          dpkg -l webkit2gtk-driver | tail -1
+          node test/stress/serve.js > server.log 2>&1 &
+          node -e "const {createApp}=require('./server');createApp({db:'ns.db'}).listen(3200)" > ns.log 2>&1 &
+          sleep 2
+          curl -sI http://localhost:3000/ | grep -i '^cross-origin-opener-policy: same-origin'
+          failed=0
+          LOADS=2500 xvfb-run -a python3 -u test/webkitgtk/load.py || failed=1
+          DB=ns.db xvfb-run -a python3 -u test/webkitgtk/new_share.py 200 || failed=1
+          exit $failed
