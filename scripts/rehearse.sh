@@ -24,7 +24,7 @@ sed "s#^Environment=.*#& PUBLIC_URL=https://$HOST#" deploy/claimcode.service >/e
 openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj "/CN=$HOST" -keyout /etc/ssl/private/$HOST.key -out /etc/ssl/certs/$HOST.crt 2>/dev/null
 sed "s/example\.com/$HOST/g;s#/etc/letsencrypt/live/$HOST/fullchain.pem#/etc/ssl/certs/$HOST.crt#;s#/etc/letsencrypt/live/$HOST/privkey.pem#/etc/ssl/private/$HOST.key#" deploy/nginx.conf >/etc/nginx/conf.d/claimcode.conf
 systemctl daemon-reload && systemctl enable --now claimcode
-nginx -t && systemctl reload-or-restart nginx
+nginx -t && systemctl reload-or-restart nginx || { journalctl -u nginx --no-pager | tail -20; ss -Hltnp 'sport = :80 or sport = :443'; exit 1; }
 wait_ready || { journalctl -u claimcode --no-pager | tail -30; exit 1; }
 
 echo '== service'
