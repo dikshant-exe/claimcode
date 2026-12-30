@@ -1,0 +1,32 @@
+name: nginx start repeated
+# nginx once failed to start during the rehearsal's install step (run 52706671661). This repeats that step on
+# many fresh machines to catch it with its journal. Run by hand or by changing this file.
+on:
+  workflow_dispatch:
+  push:
+    branches: [beta]
+    paths: ['.github/workflows/nginx-start.yml']
+permissions:
+  contents: read
+jobs:
+  install:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        attempt: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30]
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with: {node-version: 22}
+      - run: sudo apt-get update -q && sudo apt-get install -yq nginx jq
+      - name: Ports before
+        run: sudo ss -Hltnp 'sport = :80 or sport = :443' || true
+      - run: sudo env "PATH=$PATH" REHEARSAL_ON_DISPOSABLE_MACHINE=yes REHEARSAL_INSTALL_ONLY=yes scripts/rehearse.sh
+      - if: failure()
+        run: |
+          sudo systemctl status nginx --no-pager -l || true
+          sudo journalctl -u nginx --no-pager || true
+          sudo tail -20 /var/log/nginx/error.log || true
+          sudo ss -ltnp || true

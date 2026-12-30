@@ -26,6 +26,7 @@ sed "s/example\.com/$HOST/g;s#/etc/letsencrypt/live/$HOST/fullchain.pem#/etc/ssl
 systemctl daemon-reload && systemctl enable --now claimcode
 nginx -t && systemctl reload-or-restart nginx || { journalctl -u nginx --no-pager | tail -20; ss -Hltnp 'sport = :80 or sport = :443'; exit 1; }
 wait_ready || { journalctl -u claimcode --no-pager | tail -30; exit 1; }
+[ "${REHEARSAL_INSTALL_ONLY:-}" = yes ] && { echo 'INSTALL OK'; exit 0; }
 
 echo '== service'
 pid=$(systemctl show claimcode -p MainPID --value)
