@@ -25,12 +25,13 @@ No mutual TLS: there is one service, reached from nginx over localhost. If the p
 |---|---|
 | New shares per network (IPv4 address or IPv6 /64) | 20 per 10 minutes; 100 per IPv6 /48 |
 | Opened data per network | `DOWNLOAD_MB_PER_10MIN`, default 2000 |
-| Stored per network, and in all | 50 MB, 500 MB, 1000 shares |
+| Stored per network | 50 MB and 100 shares; per IPv6 /48 200 MB and 400 shares |
+| Stored in all | 500 MB, 1000 shares |
 | Uploads at once | 4 large and 16 small (up to 64 KB), 2 per network |
 | Downloads at once | 8, 4 per network |
 | Wrong codes, passwords, status, revoke | see `server.js` |
 
 Still possible, and needing an edge service or firewall:
 - A flood of traffic. No application limit saves the network link.
-- Many addresses at once: ten networks can fill the 500 MB for up to seven days; a few can occupy every upload or download place with slow transfers.
+- Many addresses at once: ten IPv4 addresses, or three IPv6 /48 blocks, can fill the store for up to seven days; a few can occupy every upload or download place with slow transfers.
 - People behind one shared address (a school, a mobile carrier) share its limits.

@@ -17,7 +17,7 @@ Claimcode has no accounts, sessions, cookies or web administration. A share code
 | Cross-site request forgery | no cookies; POST needs a JSON content type and no CORS is granted | |
 | Server-side request forgery | the server makes no outgoing requests | any future URL fetching needs its own design first |
 | Path traversal, symlinks | uploads are stored in the database, never as files; only a fixed list of files is served | |
-| Flooding, resource exhaustion | size, time, concurrency, rate and storage limits; a download allowance per network; separate places for small uploads; total time limit on downloads | several networks can still occupy every slot or fill storage; needs an edge service |
+| Flooding, resource exhaustion | size, time, concurrency, rate and storage limits; a download allowance per network; separate places for small uploads; total time limit on downloads | ten networks, or three IPv6 /48 blocks, can still fill storage, and fewer can occupy every transfer slot; needs an edge service |
 | Hashing as a denial of service | 30 password attempts and 20 creates per network; each hash takes about 40 ms and blocks the process | about 50 networks working together could keep the process busy |
 | Corruption, data loss | SQLite transactions, a check at every start, backup and restore commands | one disk, one instance; no replication |
 | Races | single writes or immediate transactions; tested across two processes | |

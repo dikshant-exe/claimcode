@@ -44,3 +44,28 @@ test('losing and regaining readiness is logged once each, with the reason',async
 
 test('a flood of limited requests raises an alert',async t=>{const{s,api}=await start(t);
   for(let i=0;i<150;i++)await api('retrieve',{code:'nope'});assert.ok(s.snapshot().alerts.includes('many_requests_limited'))});
+
+const make=(n=1)=>({items:[{kind:'text',text:'x'.repeat(n)}],minutes:10080});
+/** A server whose clock the test moves, so the ten-minute create limit does not get in the way. */
+async function capped(options){
+  let time=Date.now();const server=createApp({trustProxy:true,now:()=>time,...options});
+  await new Promise(done=>server.listen(0,'127.0.0.1',done));
+  const create=async(ip,size)=>{time+=600001;const r=await fetch('http://127.0.0.1:'+server.address().port+'/api/shares',
+    {method:'POST',headers:{'content-type':'application/json','x-forwarded-for':ip},body:JSON.stringify(make(size))});await r.arrayBuffer();return r.status};
+  return{create,server};
+}
+test('one network cannot take every share slot with tiny shares',async t=>{
+  const{create,server}=await capped({maxShares:20,perAddrShares:3});t.after(()=>server.close());
+  for(let i=0;i<3;i++)assert.equal(await create('198.51.100.7'),201);
+  assert.equal(await create('198.51.100.7'),429);
+  assert.equal(await create('203.0.113.9'),201);
+});
+test('one IPv6 /48 cannot fill the store by changing /64, in bytes or in number',async t=>{
+  for(const[options,size,fits]of[[{quota:10000,perAddr:500},440,4],[{maxShares:50,perAddrShares:2},1,8]]){
+    const{create,server}=await capped(options);t.after(()=>server.close());
+    const got=[];for(let i=0;i<fits+2;i++)got.push(await create(`2001:db8:1:${i.toString(16)}::1`,size));
+    assert.deepEqual(got,[...Array(fits).fill(201),429,429]);
+    assert.equal(await create('2001:db8:2::1',size),201,'another /48 is not affected');
+    assert.equal(await create('203.0.113.9',size),201);
+  }
+});

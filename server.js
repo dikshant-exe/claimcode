@@ -27,7 +27,7 @@ const netKey=ip=>{const v4=ip.replace(/^::ffff:(?=\d+\.)/i,'');if(!net.isIPv6(v4
   const[head,tail]=v4.split('%')[0].split('::'),a=head?head.split(':'):[],b=tail?tail.split(':'):[];
   const all=tail===undefined?a:[...a,...Array(Math.max(0,8-a.length-b.length)).fill('0'),...b];
   return all.slice(0,4).map(g=>parseInt(g,16).toString(16)).join(':')+'::/64'};
-function createApp({db:file=':memory:',now=Date.now,trustProxy=false,quota=500e6,perAddr=50e6,maxShares=1000,publicUrl='',dataKey='',maxUploads=4,maxInflight=40e6,maxDownloads=8,addrDownloads=4,uploadMs=30000,previousDataKeys='',downloadMs=600000,minFree=100e6,statsMs=0,ledger:ledgerPath='',sweepMs=60000,downloadBudget=2e9,smallSlots=0}={}){
+function createApp({db:file=':memory:',now=Date.now,trustProxy=false,quota=500e6,perAddr=50e6,maxShares=1000,publicUrl='',dataKey='',maxUploads=4,maxInflight=40e6,maxDownloads=8,addrDownloads=4,uploadMs=30000,previousDataKeys='',downloadMs=600000,minFree=100e6,statsMs=0,ledger:ledgerPath='',sweepMs=60000,downloadBudget=2e9,smallSlots=0,perAddrShares=100}={}){
   const key=parseKey(dataKey),ring=keyRing(dataKey,previousDataKeys),secure=/^https:/i.test(publicUrl||'');
   const db=new DatabaseSync(file);
   db.exec('PRAGMA busy_timeout=2000');
@@ -171,13 +171,17 @@ function createApp({db:file=':memory:',now=Date.now,trustProxy=false,quota=500e6
       // Stop taking shares while there is still room: revoking, opening once and cleaning up all need to write.
       const free=freeBytes();if(free!==null&&free-Buffer.byteLength(json)<minFree)return send(res,507,{error:'The server is full. Try again later.'});
       const k=code(),id=codeIds(k,key)[0],owner=crypto.randomBytes(24).toString('hex'),expires=now()+mins*60000;
-      const hash=pw?hashPw(pw,salt):null,src=tag('src:',ip),stored=key?seal(json,key,k,id):json,bytes=Buffer.byteLength(stored);
+      // For IPv6 the /48 is stored in front of the /64, so that what one customer holds can be added up.
+      const block=ip.endsWith('::/64')?ip.split(':').slice(0,3).join(':'):'',blocks=block?addressIds(block):[];
+      const hash=pw?hashPw(pw,salt):null,src=(block?tag('src:',block)+'.':'')+tag('src:',ip),stored=key?seal(json,key,k,id):json,bytes=Buffer.byteLength(stored);
       const used='COALESCE(SUM(LENGTH(CAST(items AS BLOB))),0) n, COUNT(*) c';
       let full=null;db.exec('BEGIN IMMEDIATE');
       try{
-        const all=/** @type {any} */(db.prepare('SELECT '+used+' FROM shares').get()),ids=addressIds(ip),own=/** @type {any} */(db.prepare('SELECT '+used+' FROM shares WHERE src IN ('+ids.map(()=>'?').join()+')').get(...ids));
+        const all=/** @type {any} */(db.prepare('SELECT '+used+' FROM shares').get()),mine=addressIds(ip),ids=[...mine,...blocks.map((b,i)=>b+'.'+mine[i])],own=/** @type {any} */(db.prepare('SELECT '+used+' FROM shares WHERE src IN ('+ids.map(()=>'?').join()+')').get(...ids));
+        const wide=block?/** @type {any} */(db.prepare('SELECT '+used+' FROM shares WHERE '+blocks.map(()=>'src LIKE ?').join(' OR ')).get(...blocks.map(b=>b+'.%'))):{n:0,c:0};
         if(all.c>=maxShares||all.n+bytes>quota)full=[507,'The server is full. Try again later.'];
-        else if(own.n+bytes>perAddr)full=[429,'You have too much stored. Revoke a share or wait for one to expire.'];
+        // A tenth of the store for one network, in bytes and in number; four tenths for one IPv6 /48.
+        else if(own.n+bytes>perAddr||own.c>=perAddrShares||wide.n+bytes>4*perAddr||wide.c>=4*perAddrShares)full=[429,'You have too much stored. Revoke a share or wait for one to expire.'];
         else{db.prepare('INSERT INTO shares VALUES(?,?,?,?,?,?,?,?)').run(id,stored,expires,salt,hash,b.once?1:0,sha(owner),src);
           if(views&&!b.once)db.prepare('INSERT INTO views VALUES(?,?)').run(id,views)}
         db.exec('COMMIT');

@@ -23,3 +23,5 @@ Body: `{shares:[{code, owner}]}` (30 at most). 200: `{active:[boolean]}`.
 14 MB request body (4 KB for calls other than create), 200,000 characters per text item, 10 MB of files per share, 50 MB stored per network, 500 MB and 1,000 shares in total. Per network: 20 creates per 10 minutes, 10 failed opens per minute, 30 status calls per minute. Per share: 20 wrong passwords per 15 minutes. A network is one IPv4 address or one IPv6 /64.
 
 `password` must be a string and `once` a boolean, or the share is refused with 400. 429 is also returned after 30 password attempts or 60 revoke requests in a minute from one network. A busy server answers 503 after reading the whole upload.
+
+A network may hold 50 MB and 100 live shares, and an IPv6 /48 200 MB and 400; beyond that a new share gets 429 until one expires or is revoked.
