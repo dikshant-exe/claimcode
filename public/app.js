@@ -477,6 +477,7 @@ const remember = share => save([share, ...history_()]);
 const update = (code, change) => save(history_().map(s => s.code === code ? { ...s, ...change } : s));
 const statusOf = s => s.ended === 'revoked' ? 'Revoked'
   : s.expires <= Date.now() ? 'Expired'
+    : s.held && !s.ended ? 'On hold by the operator'
     : s.ended ? (s.once ? 'Opened or removed' : 'No longer available')
       : 'Active';
 
@@ -547,14 +548,17 @@ async function refreshStatus() {
   const live = history_().filter(s => !ended(s));
   if (!live.length) return;
   try {
-    const gone = new Set();
+    const gone = new Set(), held = new Set(), answered = new Set(live.map(s => s.code));
     // The server answers for 30 at a time.
     for (let at = 0; at < live.length; at += 30) {
       const some = live.slice(at, at + 30);
       const d = await api('/api/status', { shares: some.map(s => ({ code: s.code, owner: s.owner })) });
-      some.forEach((s, i) => { if (d.active[i] === false) gone.add(s.code); });
+      some.forEach((s, i) => { if (d.active[i] === false) gone.add(s.code); if (d.state?.[i] === 'held') held.add(s.code); });
     }
-    if (gone.size) save(history_().map(s => gone.has(s.code) && !s.ended ? { ...s, ended: 'gone' } : s));
+    const before = history_(), after = before.map(s => !answered.has(s.code) ? s
+      : { ...s, held: held.has(s.code), ...(gone.has(s.code) && !s.ended ? { ended: 'gone' } : {}) });
+    // Held is not ended: it is looked up again each time, and cleared when the share is released.
+    if (after.some((s, i) => !!s.held !== !!before[i].held || s.ended !== before[i].ended)) save(after);
   } catch { /* offline or rate limited: keep what we know */ }
 }
 $('#search').oninput = renderHistory;

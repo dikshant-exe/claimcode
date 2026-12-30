@@ -26,7 +26,6 @@ An append-only file of ended shares (hashed id, expiry, opens left), flushed bef
 - Someone who knows a code can use up its password attempts and lock the recipient out for 15 minutes.
 - Rolling back database and ledger together cannot be detected; the operator must run `hold`.
 - The server clock is trusted: expiry and ledger pruning (a week after expiry) depend on it.
-- A held share: the API says `held`, but the page still shows it as Active. The page change is written and not applied (`docs/proposals/held-status-ui.patch`).
 - The guard that stops `restore` under a running server relies on local file locks (BACKUP_AND_RECOVERY.md).
 
 ## Reproduce

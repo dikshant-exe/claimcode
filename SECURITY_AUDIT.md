@@ -66,7 +66,7 @@ The reviewer also removed parts of the code to see whether tests noticed. Tests 
 | # | Severity | Gap | State |
 |---|---|---|---|
 | 35 | Low | `restore` ran under a running server (writes then failed until restart) | fixed: lock held by every server; `test/operations.test.js`, rehearsal |
-| 36 | Low | status called a held share active | **API fixed** (`state`, `active: null`); **page unchanged**, still shows Active until `docs/proposals/held-status-ui.patch` is approved |
+| 36 | Low | status called a held share active | fixed: `state`, `active: null`, and History shows "On hold by the operator"; `test/operations.test.js`, held-share section of `test/e2e.py` |
 
 Every ledger write, replacement, compaction, repair and discard was interrupted at each step (`test/crash.test.js`): no case was found where an ended share returned or a good one was lost. An upload slot attack from many addresses and a traffic flood remain open (docs/DEPLOYMENT_SECURITY.md).
 

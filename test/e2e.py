@@ -2,7 +2,7 @@ import ssl, urllib.request
 # Browser tests. Needs: pip install -r requirements-test.txt, and a fresh server (npm start).
 # Accessibility checks also run when axe-core is installed (npm ci).
 # The server allows 20 new shares per 10 minutes per address, so restart it between runs.
-import io, json, os, re, shutil, subprocess, sys, wave, zipfile, struct, zlib
+import io, json, os, re, shutil, subprocess, sys, tempfile, wave, zipfile, struct, zlib
 import zxingcpp
 from playwright.sync_api import sync_playwright, expect
 
@@ -487,3 +487,69 @@ with sync_playwright() as p:
     assert not errors, errors
     print(f'E2E PAGES PASS ({BROWSER})')
     browser.close()
+
+# Held shares, on a server of this test's own, because the operator's `hold` affects every share in a database.
+with sync_playwright() as p, tempfile.TemporaryDirectory() as folder:
+    env = {**os.environ, 'DB_PATH': os.path.join(folder, 'held.db'), 'LEDGER_PATH': '', 'PORT': '3001', 'HOST': '127.0.0.1'}
+    server = subprocess.Popen(['node', 'test/serve-without-coop.js' if BROWSER == 'webkit' else 'server.js'], env=env, stdout=subprocess.PIPE, text=True)
+    try:
+        assert 'http://' in server.stdout.readline(), 'the server for the held-share test did not start'
+        def admin(*args): subprocess.run(['node', 'scripts/admin.js', *args], env=env, check=True, capture_output=True)
+        browser = getattr(p, BROWSER).launch(**LAUNCH); errors = []
+        g = browser.new_context(service_workers='block').new_page(); g.on('pageerror', lambda e: errors.append(str(e)))
+        g.goto('http://localhost:3001/')
+        names = ['kept', 'revoked later', 'removed later', 'expired later', 'opened once', 'open limit']
+        made = g.evaluate("""async names => {
+            const list = [];
+            for (const label of names) {
+                const body = { items: [{ kind: 'text', text: label }], minutes: 60, once: label === 'opened once', ...(label === 'open limit' ? { maxViews: 1 } : {}) };
+                const d = await (await fetch('/api/shares', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })).json();
+                list.push({ code: d.code, owner: d.owner, expires: d.expires, label, once: body.once, created: Date.now() });
+            }
+            localStorage.recent = JSON.stringify(list); return list;
+        }""", names)
+        code = {s['label']: s['code'] for s in made}
+        row = lambda name: g.locator('#recent li').filter(has=g.locator('strong', has_text=name))
+        stored = lambda: {s['label']: s for s in g.evaluate('JSON.parse(localStorage.recent)')}
+        def look(want):
+            g.click('#tab-send'); g.click('#tab-history')
+            for name, status in want.items(): expect(row(name).locator('.status')).to_have_text(status)
+        def open_share(name): assert g.evaluate("""async code => (await fetch('/api/retrieve', { method: 'POST',
+            headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ code }) })).status""", code[name]) == 200
+        g.reload()
+        look({name: 'Active' for name in names})
+
+        admin('hold')
+        held = 'On hold by the operator'
+        look({name: held for name in names})
+        assert all(s['held'] and not s.get('ended') for s in stored().values()), 'a held share was recorded as ended'
+        expect(row('kept').get_by_role('button', name='Revoke')).to_be_visible()
+        expect(g.locator('#historyCount')).to_have_text(str(len(names)))
+        g.reload(); g.click('#tab-history'); expect(row('kept').locator('.status')).to_have_text(held)
+
+        # Ending a held share: by its sender, by the operator, and by time.
+        row('revoked later').get_by_role('button', name='Revoke').click(); row('revoked later').get_by_role('button', name='Yes, revoke').click()
+        expect(row('revoked later').locator('.status')).to_have_text('Revoked')
+        admin('remove', code['removed later'])
+        g.evaluate("""() => { const list = JSON.parse(localStorage.recent);
+            list.find(s => s.label === 'expired later').expires = Date.now() - 1000; localStorage.recent = JSON.stringify(list); }""")
+        look({'kept': held, 'removed later': 'No longer available', 'expired later': 'Expired', 'revoked later': 'Revoked'})
+
+        admin('release')
+        look({'kept': 'Active', 'opened once': 'Active', 'open limit': 'Active'})
+        assert not stored()['kept'].get('held') and not stored()['kept'].get('ended'), 'release did not clear the hold'
+        open_share('opened once'); open_share('open limit')
+        look({'kept': 'Active', 'opened once': 'Opened or removed', 'open limit': 'No longer available',
+              'removed later': 'No longer available', 'expired later': 'Expired', 'revoked later': 'Revoked'})
+
+        # `null` alone, as from any server that does not say why, must not end a share either.
+        g.route('**/api/status', lambda route: route.fulfill(json={'active': [None]}))
+        with g.expect_response('**/api/status') as answer: look({'kept': 'Active'})
+        assert answer.value.json() == {'active': [None]}
+        g.evaluate('new Promise(done => setTimeout(done, 0))')  # the page handles the reply before the next task
+        assert not stored()['kept'].get('ended'), 'null was read as ended'
+        assert not errors, errors
+        print(f'E2E HELD SHARES PASS ({BROWSER})')
+        browser.close()
+    finally:
+        server.kill(); server.wait()

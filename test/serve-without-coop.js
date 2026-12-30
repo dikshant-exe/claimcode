@@ -9,4 +9,5 @@ server.prependListener('request',(req,res)=>{
   const writeHead=res.writeHead;
   res.writeHead=/** @type {any} */((status,headers)=>{delete headers?.['Cross-Origin-Opener-Policy'];return writeHead.call(res,status,headers)});
 });
-server.listen(3000,()=>console.log('http://localhost:3000 (without Cross-Origin-Opener-Policy)'));
+const port=Number(process.env.PORT)||3000;
+server.listen(port,()=>console.log('http://localhost:'+port+' (without Cross-Origin-Opener-Policy)'));
