@@ -1,0 +1,7 @@
+WebKit New share loop, run 52914921320 (commit 50a1efd), 31 December 2026. Summary line and times of each shard.
+loop (1) success 2026-12-31T06:19:40Z 2026-12-31T07:16:03Z  job 163820999922: webkit 26.6: 3000 rounds, 0 presses with no effect, 3326s
+loop (2) success 2026-12-31T06:19:40Z 2026-12-31T07:16:23Z  job 163820999611: webkit 26.6: 3000 rounds, 0 presses with no effect, 3355s
+loop (3) success 2026-12-31T06:19:41Z 2026-12-31T07:45:55Z  job 163820999768: webkit 26.6: 3000 rounds, 0 presses with no effect, 3059s
+loop (4) success 2026-12-31T06:19:41Z 2026-12-31T06:38:06Z  job 163820999913: webkit 26.6: 3000 rounds, 0 presses with no effect, 1049s
+loop (5) success 2026-12-31T06:19:40Z 2026-12-31T06:34:06Z  job 163820999901: webkit 26.6: 3000 rounds, 0 presses with no effect, 809s
+loop (6) success 2026-12-31T06:19:40Z 2026-12-31T06:55:43Z  job 163820999828: webkit 26.6: 3000 rounds, 0 presses with no effect, 2112s

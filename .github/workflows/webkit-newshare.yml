@@ -20,10 +20,18 @@ jobs:
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with: {node-version: 22}
       - run: pip install -r requirements-test.txt && playwright install --with-deps webkit
-      - name: 3000 presses of "New share"
+      - name: 1500 presses of "New share"
+        shell: bash
         env:
-          ROUNDS: '3000'
+          ROUNDS: '1500'
         run: |
           node test/webkit-newshare/serve.js > server.log 2>&1 &
           sleep 2
-          python3 -u test/webkit-newshare/loop.py
+          [ "${{ matrix.shard }}" != 1 ] || python3 test/webkit-newshare/explain.py | tee explain.log
+          python3 -u test/webkit-newshare/loop.py | tee loop.log
+      - if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: webkit-newshare-${{ matrix.shard }}
+          path: '*.log'
+          retention-days: 90

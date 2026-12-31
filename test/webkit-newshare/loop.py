@@ -19,9 +19,11 @@ STATE = """() => {
     button: r && { left: r.left, top: r.top, right: r.right, bottom: r.bottom }, scrollY, events: seen };
 }"""
 
-failures = 0; started = time.time()
+failures = 0; opened = 0; started = time.time()
 with sync_playwright() as p:
     browser = getattr(p, BROWSER).launch(); page = None
+    # As in the failing run: a second window opens each open-once share before "New share" is pressed.
+    other = browser.new_context(service_workers='block').new_page(); other.goto(U); other.click('#tab-receive')
     for n in range(ROUNDS):
         if n % 50 == 0:
             if page: page.context.close()
@@ -31,6 +33,11 @@ with sync_playwright() as p:
         page.locator('#items textarea').fill(f'round {n}')
         if n % 2: page.click('#once')
         page.click('#make'); page.wait_for_selector('#ticket output')
+        if n % 2:
+            code = page.inner_text('#ticket output')
+            other.set_extra_http_headers({'X-Forwarded-For': f'11.{n >> 16 & 255}.{n >> 8 & 255}.{n & 255}'})
+            if other.locator('#get').is_hidden(): other.click('text=Clear and open another')
+            other.fill('#code', code); other.press('#code', 'Enter'); other.wait_for_selector('.got'); opened += 1
         before = page.evaluate(STATE); page.evaluate('seen.length = 0')
         page.click('text=New share')  # the same call as the test that failed
         try:
@@ -43,5 +50,5 @@ with sync_playwright() as p:
             context.add_init_script(WATCH); page = context.new_page(); page.goto(U)
         if n % 500 == 499: print(n + 1, 'rounds,', failures, 'with no effect', flush=True)
     version = browser.version; browser.close()
-print(f'{BROWSER} {version}: {ROUNDS} rounds, {failures} presses with no effect, {time.time() - started:.0f}s')
+print(f'{BROWSER} {version}: {ROUNDS} rounds, {failures} presses with no effect, {opened} shares opened in the second window, {time.time() - started:.0f}s')
 sys.exit(1 if failures else 0)
