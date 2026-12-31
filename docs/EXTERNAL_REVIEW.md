@@ -63,7 +63,7 @@ Nothing below has been run. Treat each as open.
 - **Screen readers and real phones.** Only automated axe checks and narrow windows.
 
 ## Open problems
-- **WebKit, "New share" once had no effect** (CI run 52302039654, attempt 1, job 161751051092). The text box the test could not fill was still the old one (`text7`; the same steps in Chromium give `text7` before the press and `text8` after), so the press did not reach the page's code. Why is unknown. `test/webkit-newshare/` tries to reproduce it.
+- **WebKit, "New share" once had no effect** (CI run 52302039654, attempt 1, job 161751051092). The text box the test could not fill was still the old one (`text7`; the same steps in Chromium give `text7` before the press and `text8` after), so the press did not reach the page's code. Why is unknown. `test/webkit-newshare/` made 18,000 presses in Playwright WebKit 26.6 on 31 December ([run 52914921320](https://github.com/dikshant-exe/claimcode/actions/runs/52914921320)) and every one took effect, so it is not reproduced and nothing is fixed.
 - **Linux Playwright WebKit blank page** with the header above ([WebKit bug 327297](https://bugs.webkit.org/show_bug.cgi?id=327297)). Not seen in 10,000 loads of stock WebKitGTK; see TESTING.md and SECURITY_ARCHITECTURE.md.
 - **No automated check** of the nginx request limits, `proxy_max_temp_file_size 0` or the systemd network rules (findings #11 and #15).
 - **CodeQL** reports one result, judged a false positive: `test/crash-child.js:6`.
