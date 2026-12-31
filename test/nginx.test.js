@@ -20,7 +20,7 @@ async function start(t){
   });
   await new Promise(r=>app.listen(0,'127.0.0.1',r));
   const[plain,tls]=[await freePort(),await freePort()];
-  const made=spawnSync('openssl',['req','-x509','-newkey','rsa:2048','-nodes','-days','1','-subj','/CN=localhost','-keyout',`${dir}/key`,'-out',`${dir}/crt`]);
+  const made=spawnSync('openssl',['req','-x509','-newkey','rsa:2048','-nodes','-days','1','-subj','/CN=localhost','-addext','subjectAltName=IP:127.0.0.1','-keyout',`${dir}/key`,'-out',`${dir}/crt`]);
   assert.equal(made.status,0,String(made.stderr));
   const swap=(text,from,to)=>{assert.ok(from.test(text),`deploy/nginx.conf no longer contains ${from}`);return text.replace(from,to)};
   let site=fs.readFileSync(path.join(__dirname,'../deploy/nginx.conf'),'utf8');
@@ -38,8 +38,9 @@ http { access_log off; ${temp} include ${dir}/site.conf; }`);
   const nginx=spawn('nginx',['-p',dir,'-c',`${dir}/nginx.conf`,'-e',`${dir}/error.log`],{stdio:'ignore'});
   t.after(async()=>{nginx.kill('SIGTERM');await new Promise(r=>nginx.exitCode===null?nginx.once('exit',r):r());
     held.forEach(r=>r.end());app.closeAllConnections();app.close();fs.rmSync(dir,{recursive:true,force:true})});
+  const ca=fs.readFileSync(`${dir}/crt`);
   const get=(url,{method='GET',pause=0}={})=>new Promise((resolve,reject)=>{
-    const req=https.request({host:'127.0.0.1',port:tls,path:url,method,rejectUnauthorized:false,agent:false},res=>{
+    const req=https.request({host:'127.0.0.1',port:tls,path:url,method,ca,agent:false},res=>{
       let size=0,head='';
       const read=()=>res.on('data',d=>{size+=d.length;if(head.length<200)head+=d});
       pause?setTimeout(read,pause):read();
