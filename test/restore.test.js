@@ -162,6 +162,11 @@ test('a ledger swapped for an older one while running is refused, not written to
   assert.equal(ledger.read(db+'.ledger').events.length,0);
   copy(db+'.current',db+'.ledger');assert.equal(await ready(),200);assert.equal((await a.api('revoke',two)).status,200)});
 
+test('a directory where the ledger should be is not ready',async t=>{quiet(t);const db=tmp();const a=await start(t,{db});
+  const ready=async()=>(await fetch(`http://127.0.0.1:${a.s.address().port}/readyz`)).status;
+  assert.equal(await ready(),200);fs.renameSync(db+'.ledger',db+'.kept');fs.mkdirSync(db+'.ledger');
+  assert.equal(await ready(),503);fs.rmdirSync(db+'.ledger');fs.renameSync(db+'.kept',db+'.ledger');assert.equal(await ready(),200)});
+
 test('the operator tool refuses a ledger the database does not record',async t=>{const db=tmp();const a=await start(t,{db});
   const c=await a.api('shares',{items});copy(db+'.ledger',db+'.copy');
   assert.throws(()=>execFileSync(process.execPath,[ADMIN,'remove',c.code],{env:{...process.env,DB_PATH:db,LEDGER_PATH:db+'.copy'},stdio:'pipe'}),/records its ledger/);

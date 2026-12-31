@@ -28,4 +28,4 @@ Not covered by automation: real phones and cameras, Safari on Apple hardware, sc
 ## Intermittent browser failures seen on 28 December (CI run 52302039654)
 Both passed when rerun and on the next push, so a passing rerun does not settle them.
 - Firefox, draft after reload: the test slept 600 ms and assumed the draft was saved. It now waits for the stored draft, then reloads. A person who reloads within a second of typing on a slow device can lose those last words; unchanged.
-- WebKit, composer not visible after "New share": **cause unknown**. The test now prints the page state if it recurs; it does not retry.
+- WebKit, composer not visible after "New share": **cause unknown**. The test now prints the page state if it recurs; it does not retry. The CI log shows the box found was still the old one, so the press never reached the page's code. `test/webkit-newshare/loop.py` repeats the step and records what the page receives.

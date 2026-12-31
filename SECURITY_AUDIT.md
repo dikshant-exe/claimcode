@@ -1,8 +1,8 @@
 # Security and reliability audit
 
-27 December 2026, from reading the source on `beta` at `dca5a24`, by the same assistant that wrote much of it. It is not an independent audit or penetration test.
+By the same assistant that wrote much of the code. **It is not an independent audit or penetration test.** Started 27 December 2026 at `dca5a24`; statuses last checked 31 December 2026.
 
-No critical or high-severity weakness was found.
+One finding is High (#33, fixed). No critical finding is known. The first four tables are the history, in the words of the time; [Status of every finding](#status-of-every-finding) is the current state and how to check it.
 
 | # | Severity | Component | Was already there | Gap | Fix | Test (`test/hardening.test.js` unless said) |
 |---|---|---|---|---|---|---|
@@ -48,7 +48,7 @@ A new agent of the same model, given the code and not the earlier conclusions, r
 
 Accepted: a crash between recording a single open and saving it loses that share; a sender's revoke against an older database that lacks the share records nothing.
 
-The reviewer also removed parts of the code to see whether tests noticed. Tests were added for the pruning margin and for entries kept in a replacement ledger. Still not covered by any test: the flush to disk, the write-then-rename replacement and the copy kept for inspection.
+The reviewer also removed parts of the code to see whether tests noticed. Tests were added for the pruning margin and for entries kept in a replacement ledger. At the time no test covered the flush to disk, the write-then-rename replacement or the copy kept for inspection; `test/crash.test.js` has since covered the first two. The copy kept for inspection still has no test.
 
 ## Fourth round: crash points, recovery and flood limits (29 December)
 | # | Severity | Gap | Fix | Test |
@@ -70,7 +70,51 @@ The reviewer also removed parts of the code to see whether tests noticed. Tests 
 
 Every ledger write, replacement, compaction, repair and discard was interrupted at each step (`test/crash.test.js`): no case was found where an ended share returned or a good one was lost. An upload slot attack from many addresses and a traffic flood remain open (docs/DEPLOYMENT_SECURITY.md).
 
-CodeQL (JavaScript and TypeScript; Python is not scanned) reported 0 findings on commit `daa8c3a`. Encryption-key rotation, request limits, proxy address handling, blocked outgoing traffic and log privacy were checked again: see `scripts/reliability.mjs` and `docs/REHEARSAL.md`. There are no sessions or cookies; the only long-lived token is the 192-bit revoke key in the sender's browser, stored hashed on the server.
+CodeQL (JavaScript, TypeScript, Python and workflow files, `security-extended`) reports one result, judged a false positive: `js/http-to-file-access` at `test/crash-child.js:6`, a test helper that prints its own test server's response status to standard output. Encryption-key rotation, request limits, proxy address handling, blocked outgoing traffic and log privacy were checked again: see `scripts/reliability.mjs` and `docs/REHEARSAL.md`. There are no sessions or cookies; the only long-lived token is the 192-bit revoke key in the sender's browser, stored hashed on the server.
+
+## Status of every finding
+**Proven** means `node scripts/verify-findings.mjs <number>` passes the named tests with the fix in place and sees them fail with the fix taken out, in a throwaway copy. The script lists what it takes out and which tests it runs. It shows that the test depends on the fix, not that the fix is complete.
+
+| # | Affected | Expected behaviour now | Status and evidence |
+|---|---|---|---|
+| 1 | `server.js` retrieve | a download is cut off after 10 minutes | fixed, proven |
+| 2 | `server.js` keys | shares made with an earlier `DATA_KEY_PREVIOUS` still open and revoke | fixed, proven |
+| 3 | `scripts/admin.js` | `backup`, `verify`, `restore` | added; `test/hardening.test.js`, `test/restore.test.js` |
+| 4 | `server.js` | `/readyz`, request ids, totals, alerts | added; `test/hardening.test.js`, `test/flood.test.js` |
+| 5 | `server.js` stored addresses | keyed hashes when a data key is set | fixed, proven |
+| 6 | `server.js` configuration | bad values stop the start | fixed, proven |
+| 7 | `server.js` files | database readable by its owner only | fixed, proven |
+| 8 | `server.js` errors | full disk answers 507 | fixed, proven (disk full is simulated; a real one in `scripts/reliability.mjs` needs root) |
+| 9 | `server.js` headers | `object-src 'none'` | fixed, proven |
+| 10 | `.github/workflows` | actions pinned by commit, read-only token, `npm audit` | in place; read the workflow files |
+| 11 | `deploy/nginx.conf`, `claimcode.service` | proxy request-rate limits; no outgoing traffic | **configuration only: no automated check of the nginx limit or the systemd IP rules** |
+| 12 | `scripts/admin.js` | removals are logged without codes | fixed, proven |
+| 13 | `.env.example` | tracked in git | fixed; `git ls-files .env.example` |
+| 14 | `server.js` limits | an attempt that cannot be counted fails | fixed, proven |
+| 15 | `deploy/nginx.conf` | `proxy_max_temp_file_size 0` | **configuration only: no automated check** |
+| 16 | `ledger.js`, `server.js` | a restore does not bring back ended shares | fixed, proven |
+| 17 | `server.js` create | new shares stop below `MIN_FREE_MB` | fixed, proven |
+| 18 | `test/e2e.py` | no Pillow dependency | fixed; `pip-audit -r requirements-test.txt` clean on 31 December |
+| 19 | `ledger.js` check, operator tool | wrong `LEDGER_PATH` is refused | fixed, proven |
+| 20 | `server.js` readiness | a stale ledger swapped in turns `/readyz` to 503 | fixed, proven |
+| 21 | `ledger.js` write | a linked ledger stays linked | fixed, proven |
+| 22 | `docs`, systemd drop-in | ledger on a second volume works with the service user | documented; asserted by `scripts/rehearse.sh` |
+| 23 | `ledger.js` check | no unrecorded removal before the first start | fixed, proven |
+| 24 | `server.js` readiness | a directory at the ledger path is not ready | fixed, proven (test added 31 December; the fix had none) |
+| 25 | `server.js` free space | the ledger's volume is checked too | fixed, proven |
+| 26 | `server.js` start | a damaged database stops the start | fixed, proven |
+| 27 | `scripts/admin.js` | `hold` holds every share | added, proven |
+| 28 | `server.js` retrieve | download allowance per network | fixed, proven |
+| 29 | `server.js` uploads | small uploads have their own places | fixed, proven |
+| 30 | `server.js` create | /48 ceiling on new shares | fixed, proven |
+| 31 | `server.js` log, health timer | loss of readiness is logged and alerted | fixed, proven (log line); timer and alert asserted by `scripts/rehearse.sh` |
+| 32 | systemd drop-in | without the ledger volume the service does not start | fixed; asserted by `scripts/rehearse.sh` only |
+| 33 | `server.js` create | 100 live shares per network | fixed, proven |
+| 34 | `server.js` create | 200 MB and 400 shares per IPv6 /48 | fixed, proven |
+| 35 | `ledger.js` lock, operator tool | `restore` refuses while the server runs | fixed, proven |
+| 36 | `server.js` status, `public/app.js` | a held share is reported as held | fixed, proven (API); page checked by the held-share section of `test/e2e.py` |
+
+To reproduce a finding by hand, run its edit from `scripts/verify-findings.mjs` in your own copy and watch the test output.
 
 ## Accepted, not fixed
 | Severity | Finding | Why |
@@ -82,6 +126,7 @@ CodeQL (JavaScript and TypeScript; Python is not scanned) reported 0 findings on
 | Low | Password hashing blocks the process for about 40 ms | limited per network; moving it off the main thread changes the order of limit checks and needs its own change |
 | Low | Someone with a code can lock its password for 15 minutes | the alternative allows more guessing |
 | Low | No malware scanning; not end to end | product decisions for the owner |
+| Low | A crash between recording a single open and saving it loses that share | the safe direction |
 | Low | Secret-scan matches in `server.js` and tests | reviewed: the code alphabet, field names and made-up test values |
 
 ## Checked and sound
