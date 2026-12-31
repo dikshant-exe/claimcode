@@ -7,6 +7,15 @@ Prepared by the author's AI assistant. **Nothing here is an independent review**
 - In scope: `server.js`, `ledger.js`, `scripts/admin.js`, `public/`, `deploy/`. Out of scope unless agreed: denial of service against infrastructure you do not own.
 - Please report each finding with severity, affected file, steps to reproduce, expected and actual behaviour. Send anything exploitable to the owner privately, not as a public issue.
 
+## Where things stand
+| Kind | What | Where |
+|---|---|---|
+| Vulnerabilities found and still open | none known, apart from the accepted risks. That is the author's assistant's view, not a clean bill | |
+| Found and fixed | 36 findings, one of them High (#33) | [status of every finding](../SECURITY_AUDIT.md#status-of-every-finding) |
+| Accepted risks | floods, readable content without `DATA_KEY` and others | [accepted, not fixed](../SECURITY_AUDIT.md#accepted-not-fixed), "Known limits" below |
+| Unanswered questions | one WebKit test failure, a Linux WebKit blank page | "Open problems" below |
+| Never tested | a real server, Safari, real devices | "Not verified" below |
+
 ## What it is
 A small Node 22 service: paste text or files, get a 10-character code, open it elsewhere. No accounts. SQLite on one disk, nginx in front, no runtime packages. Server code to read first: `server.js`, `ledger.js`, `scripts/admin.js`, about 550 long, dense lines (roughly 48,000 characters); then `public/` and `deploy/`.
 
@@ -42,18 +51,26 @@ Node 22.13 or later and Python 3.
 
     git clone -b beta https://github.com/dikshant-exe/claimcode && cd claimcode
     npm ci && npm test && npx tsc -p jsconfig.json && npm audit
+    pip install pip-audit && pip-audit -r requirements-test.txt
     node scripts/verify-findings.mjs      # each fix taken out in a throwaway copy; its test must then fail
     node scripts/reliability.mjs          # concurrency and failure drills, a few minutes
     pip install -r requirements-test.txt && playwright install chromium firefox webkit
     npm start                             # then, in a second terminal: python test/e2e.py
 
-Restart the server with a new database (`DB_PATH`) between browser runs: creation is limited per address. `BROWSER_NAME=firefox` or `webkit` picks the browser. `test/crash.test.js` kills the process at each ledger step. `scripts/rehearse.sh` installs systemd and nginx and changes system files: only on a machine you will throw away.
+Restart the server with a new database (`DB_PATH`) between browser runs: creation is limited per address. `BROWSER_NAME=firefox` or `webkit` picks the browser. `test/nginx.test.js` runs `deploy/nginx.conf` in a real nginx; it needs `nginx` and `openssl` and is **skipped** without them, so check the skip count. `test/crash.test.js` kills the process at each ledger step. `scripts/rehearse.sh` installs systemd and nginx and changes system files: only on a machine you will throw away.
 
 **What the browser tests change.** Both are test-side; `server.js` sends `Cross-Origin-Opener-Policy: same-origin` always.
 - WebKit: start `node test/serve-without-coop.js` instead of `npm start`. It removes that one header, because Linux Playwright WebKit sometimes never shows a page that has it. So WebKit results do not cover the header.
 - Firefox: the test turns off the browser preference `browser.tabs.remote.useCrossOriginOpenerPolicy`, so Firefox results do not cover its effect either.
 
 GitHub workflows: CI (all three browsers, every push), Security scan (CodeQL), Repeated browser tests (45 full runs), Install rehearsal.
+
+## Assumptions about deployment
+None of these has been checked on a real host. The design depends on them.
+- nginx is the only way in, sets `X-Forwarded-For` itself, and nothing sits in front of it without the real-IP module set.
+- One instance, on a local disk whose `fsync` and file locks work.
+- The data key is stored apart from the database and its backups.
+- The clock is right, and someone receives the alerts.
 
 ## Not verified
 Nothing below has been run. Treat each as open.
@@ -63,9 +80,9 @@ Nothing below has been run. Treat each as open.
 - **Screen readers and real phones.** Only automated axe checks and narrow windows.
 
 ## Open problems
-- **WebKit, "New share" once had no effect** (CI run 52302039654, attempt 1, job 161751051092). The text box the test could not fill was still the old one (`text7`; the same steps in Chromium give `text7` before the press and `text8` after), so the press did not reach the page's code. Why is unknown. `test/webkit-newshare/` made 18,000 presses in Playwright WebKit 26.6 on 31 December ([run 52914921320](https://github.com/dikshant-exe/claimcode/actions/runs/52914921320)) and every one took effect, so it is not reproduced and nothing is fixed.
+- **WebKit, "New share" once had no effect** (CI run 52302039654, attempt 1). Evidence and analysis: [TESTING.md](TESTING.md#new-share-once-had-no-effect-in-webkit). Cause unknown, nothing fixed.
 - **Linux Playwright WebKit blank page** with the header above ([WebKit bug 327297](https://bugs.webkit.org/show_bug.cgi?id=327297)). Not seen in 10,000 loads of stock WebKitGTK; see TESTING.md and SECURITY_ARCHITECTURE.md.
-- **No automated check** of the nginx request limits, `proxy_max_temp_file_size 0` or the systemd network rules (findings #11 and #15).
+- **Tested only on a throwaway machine:** the systemd network rules (`scripts/rehearse.sh`). The nginx tests use the nginx of the test machine, not of your host.
 - **CodeQL** reports one result, judged a false positive: `test/crash-child.js:6`.
 - Housekeeping: a finished branch, `verify/held-ui` (same commit as `f2d8a6a`), could not be deleted from the assistant's session (403). The owner can delete it on GitHub.
 

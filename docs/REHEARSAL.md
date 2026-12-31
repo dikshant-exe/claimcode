@@ -34,6 +34,7 @@ Record the date, the commit and the result of each line. Anything not done stays
 - [ ] `curl -I http://your-domain/` gives 301; `curl -I https://your-domain/` gives 200 with `Strict-Transport-Security`.
 - [ ] The certificate is trusted by a browser, and `certbot renew --dry-run` passes.
 - [ ] Port 3000 on the public address does not answer. `https://your-domain/readyz` gives 403.
+- [ ] A process in the service's control group cannot reach the internet (the commands under "outgoing network" in `scripts/rehearse.sh`).
 - [ ] Wrong codes from one network are limited (429) even with a forged `X-Forwarded-For`; a second network is not limited.
 - [ ] If anything sits in front of nginx (CDN, load balancer), set nginx's real-IP module for it. Otherwise every visitor shares one limit.
 - [ ] Share and open text and a file from a phone, scanning the QR code with its camera.

@@ -16,6 +16,9 @@ jobs:
       - run: for f in server.js ledger.js public/*.js scripts/*.mjs; do node --check "$f" || exit 1; done
       - run: npm ci --ignore-scripts && npx tsc -p jsconfig.json
       - run: npm test
+      # Every fix that SECURITY_AUDIT.md calls proven: its test must fail without it, on this commit.
+      - if: matrix.browser == 'chromium'
+        run: node scripts/verify-findings.mjs
       - run: npm audit --audit-level=high
       - run: pip install -r requirements-test.txt && playwright install --with-deps ${{ matrix.browser }}
       # WebKit needs one header left out to load pages reliably: see test/serve-without-coop.js.

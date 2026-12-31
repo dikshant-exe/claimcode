@@ -1,6 +1,6 @@
 # Security and reliability audit
 
-By the same assistant that wrote much of the code. **It is not an independent audit or penetration test.** Started 27 December 2026 at `dca5a24`; statuses last checked 31 December 2026.
+By the same assistant that wrote much of the code. **It is not an independent audit or penetration test.** Started 27 December 2026 at `dca5a24`; statuses last checked 31 December 2026 (see the date and commit of the latest CI run for what was run when).
 
 One finding is High (#33, fixed). No critical finding is known. The first four tables are the history, in the words of the time; [Status of every finding](#status-of-every-finding) is the current state and how to check it.
 
@@ -73,7 +73,7 @@ Every ledger write, replacement, compaction, repair and discard was interrupted 
 CodeQL (JavaScript, TypeScript, Python and workflow files, `security-extended`) reports one result, judged a false positive: `js/http-to-file-access` at `test/crash-child.js:6`, a test helper that prints its own test server's response status to standard output. Encryption-key rotation, request limits, proxy address handling, blocked outgoing traffic and log privacy were checked again: see `scripts/reliability.mjs` and `docs/REHEARSAL.md`. There are no sessions or cookies; the only long-lived token is the 192-bit revoke key in the sender's browser, stored hashed on the server.
 
 ## Status of every finding
-**Proven** means `node scripts/verify-findings.mjs <number>` passes the named tests with the fix in place and sees them fail with the fix taken out, in a throwaway copy. The script lists what it takes out and which tests it runs. It shows that the test depends on the fix, not that the fix is complete.
+**Proven** means `node scripts/verify-findings.mjs <number>` passes the named tests with the fix in place and sees them fail with the fix taken out, in a throwaway copy. CI runs the whole script on every push. These are the project's own tests, written by the same assistant as the fixes: not independent verification. The script lists what it takes out and which tests it runs. It shows that the test depends on the fix, not that the fix is complete.
 
 | # | Affected | Expected behaviour now | Status and evidence |
 |---|---|---|---|
@@ -87,11 +87,11 @@ CodeQL (JavaScript, TypeScript, Python and workflow files, `security-extended`) 
 | 8 | `server.js` errors | full disk answers 507 | fixed, proven (disk full is simulated; a real one in `scripts/reliability.mjs` needs root) |
 | 9 | `server.js` headers | `object-src 'none'` | fixed, proven |
 | 10 | `.github/workflows` | actions pinned by commit, read-only token, `npm audit` | in place; read the workflow files |
-| 11 | `deploy/nginx.conf`, `claimcode.service` | proxy request-rate limits; no outgoing traffic | **configuration only: no automated check of the nginx limit or the systemd IP rules** |
+| 11 | `deploy/nginx.conf`, `claimcode.service` | proxy request-rate limits; no outgoing traffic | nginx limit on `/api/`: proven with a real nginx (`test/nginx.test.js`). Outgoing traffic: `scripts/rehearse.sh` shows that a process in the service's control group cannot reach the internet or the metadata address, while the machine can; not part of the proof script |
 | 12 | `scripts/admin.js` | removals are logged without codes | fixed, proven |
 | 13 | `.env.example` | tracked in git | fixed; `git ls-files .env.example` |
 | 14 | `server.js` limits | an attempt that cannot be counted fails | fixed, proven |
-| 15 | `deploy/nginx.conf` | `proxy_max_temp_file_size 0` | **configuration only: no automated check** |
+| 15 | `deploy/nginx.conf` | `proxy_max_temp_file_size 0` | fixed, proven with a real nginx (`test/nginx.test.js`, with a control that does use a temporary file) |
 | 16 | `ledger.js`, `server.js` | a restore does not bring back ended shares | fixed, proven |
 | 17 | `server.js` create | new shares stop below `MIN_FREE_MB` | fixed, proven |
 | 18 | `test/e2e.py` | no Pillow dependency | fixed; `pip-audit -r requirements-test.txt` clean on 31 December |

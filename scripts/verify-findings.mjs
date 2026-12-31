@@ -18,6 +18,8 @@ const CASES = [
   [7, 'owner-only database file', 'hardening', 'for its own user only', [S, '  process.umask(0o077);\n', '']],
   [8, '507 for a full disk', 'hardening', 'full disk or database', [S, "e?.errcode===13||e?.code==='ENOSPC'?507:500", '500']],
   [9, "object-src 'none'", 'hardening', 'blocked by the content security policy', [S, "object-src 'none'; ", '']],
+  [11, 'nginx request-rate limit on the API', 'nginx', 'request rate', ['deploy/nginx.conf', '        limit_req zone=claimcode_api burst=20 nodelay;\n', '']],
+  [15, 'no temporary files for API responses', 'nginx', 'temporary files', ['deploy/nginx.conf', '        proxy_max_temp_file_size 0;\n', '']],
   [12, 'audit line for removal', 'hardening', 'operator actions are recorded', [A, "    audit('remove',removed?'removed':'not found');\n", '']],
   [14, 'counting that cannot be skipped', 'hardening', 'cannot be counted', [S, "RETURNING n').all(", "RETURNING n').get("], [S, 'now()+win,by))[0].n;', 'now()+win,by)).n;']],
   [16, 'applying the ledger at start', 'restore', 'does not revive', [L, 'for(const e of found?.events||[]){', 'for(const e of []){']],
@@ -60,6 +62,7 @@ for (const [finding, what, file, pattern, ...edits] of CASES) {
       fs.writeFileSync(at, source.replace(from, () => to));
     }
     const after = run(dir, file, pattern);
+    if (count(before.stdout, 'skipped')) { bad++; console.log(`NOT  #${finding}: its test was skipped here (${what}); nothing is shown`); continue; }
     const passed = before.status === 0 && count(before.stdout, 'pass') > 0, caught = after.status !== 0;
     if (!passed || !caught) bad++;
     console.log(`${passed && caught ? 'ok  ' : 'NOT '} #${finding} without ${what}: with the fix ${count(before.stdout, 'pass')} passed, ${count(before.stdout, 'fail')} failed; without it ${count(after.stdout, 'fail')} failed`);
