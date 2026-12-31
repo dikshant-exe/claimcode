@@ -8,3 +8,10 @@ chromium 159.0.8154.112
 Steps of test/e2e.py replayed at commit d737496 in Chromium, ids of the text box:
 text box before the press: text7
 text box after the press: text8
+
+python3 test/webkit-newshare/explain.py in Playwright WebKit 26.6, run 52955396680:
+ok  nothing changed: box before text1, then filled (text2)
+ok  the press never reaches the button: box before text1, then old box, hidden (text1)
+ok  the handler runs 2 seconds late: box before text1, then filled (text2)
+ok  the page reloads instead: box before text1, then filled (text1)
+webkit 26.6

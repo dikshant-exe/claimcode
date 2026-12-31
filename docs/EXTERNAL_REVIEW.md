@@ -83,7 +83,7 @@ Nothing below has been run. Treat each as open.
 - **WebKit, "New share" once had no effect** (CI run 52302039654, attempt 1). Evidence and analysis: [TESTING.md](TESTING.md#new-share-once-had-no-effect-in-webkit). Cause unknown, nothing fixed.
 - **Linux Playwright WebKit blank page** with the header above ([WebKit bug 327297](https://bugs.webkit.org/show_bug.cgi?id=327297)). Not seen in 10,000 loads of stock WebKitGTK; see TESTING.md and SECURITY_ARCHITECTURE.md.
 - **Tested only on a throwaway machine:** the systemd network rules (`scripts/rehearse.sh`). The nginx tests use the nginx of the test machine, not of your host.
-- **CodeQL** reports one result, judged a false positive: `test/crash-child.js:6`.
+- **CodeQL** reports two results, both in test code and judged false positives: `test/crash-child.js:6` (a helper prints its own test server's status) and `test/nginx.test.js:43` (the test reads the certificate it has just made and uses it to verify its own local nginx).
 - Housekeeping: a finished branch, `verify/held-ui` (same commit as `f2d8a6a`), could not be deleted from the assistant's session (403). The owner can delete it on GitHub.
 
 ## Please verify

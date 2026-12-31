@@ -5,3 +5,19 @@ loop (3) success 2026-12-31T06:19:41Z 2026-12-31T07:45:55Z  job 163820999768: we
 loop (4) success 2026-12-31T06:19:41Z 2026-12-31T06:38:06Z  job 163820999913: webkit 26.6: 3000 rounds, 0 presses with no effect, 1049s
 loop (5) success 2026-12-31T06:19:40Z 2026-12-31T06:34:06Z  job 163820999901: webkit 26.6: 3000 rounds, 0 presses with no effect, 809s
 loop (6) success 2026-12-31T06:19:40Z 2026-12-31T06:55:43Z  job 163820999828: webkit 26.6: 3000 rounds, 0 presses with no effect, 2112s
+
+Loop that also opens each open-once share from a second window.
+Run 52954921135 (commit 1a420ad). Shard 1 failed before its loop began: explain.py was started with Chromium, which that runner lacked.
+loop (1) failure 2026-12-31T11:17:28Z 2026-12-31T11:18:39Z job 163953384865: no result (stopped before the loop)
+loop (2) success 2026-12-31T11:17:28Z 2026-12-31T11:40:18Z job 163953384823: webkit 26.6: 1500 rounds, 0 presses with no effect, 750 shares opened in the second window, 1312s
+loop (3) success 2026-12-31T11:17:28Z 2026-12-31T11:36:16Z job 163953385006: webkit 26.6: 1500 rounds, 0 presses with no effect, 750 shares opened in the second window, 1079s
+loop (4) success 2026-12-31T11:17:28Z 2026-12-31T11:28:58Z job 163953384834: webkit 26.6: 1500 rounds, 0 presses with no effect, 750 shares opened in the second window, 634s
+loop (5) success 2026-12-31T11:17:28Z 2026-12-31T11:29:23Z job 163953384869: webkit 26.6: 1500 rounds, 0 presses with no effect, 750 shares opened in the second window, 651s
+loop (6) success 2026-12-31T11:17:29Z 2026-12-31T11:33:40Z job 163953384676: webkit 26.6: 1500 rounds, 0 presses with no effect, 750 shares opened in the second window, 909s
+Run 52955396680 (commit 8de9de2), all six shards.
+loop (1) success 2026-12-31T11:25:13Z 2026-12-31T11:46:16Z job 163955009192: webkit 26.6: 1500 rounds, 0 presses with no effect, 750 shares opened in the second window, 1194s
+loop (2) success 2026-12-31T11:24:44Z 2026-12-31T11:41:49Z job 163955008759: webkit 26.6: 1500 rounds, 0 presses with no effect, 750 shares opened in the second window, 963s
+loop (3) success 2026-12-31T11:26:19Z 2026-12-31T11:47:52Z job 163955009338: webkit 26.6: 1500 rounds, 0 presses with no effect, 750 shares opened in the second window, 1244s
+loop (4) success 2026-12-31T11:22:22Z 2026-12-31T11:39:03Z job 163955009134: webkit 26.6: 1500 rounds, 0 presses with no effect, 750 shares opened in the second window, 950s
+loop (5) success 2026-12-31T11:28:04Z 2026-12-31T11:50:11Z job 163955009354: webkit 26.6: 1500 rounds, 0 presses with no effect, 750 shares opened in the second window, 1281s
+loop (6) success 2026-12-31T11:28:02Z 2026-12-31T11:49:03Z job 163955009321: webkit 26.6: 1500 rounds, 0 presses with no effect, 750 shares opened in the second window, 1217s

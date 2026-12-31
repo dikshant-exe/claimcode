@@ -33,7 +33,7 @@ Both passed when rerun and on the next push, so a passing rerun does not settle 
 ## "New share" once had no effect in WebKit
 **Cause unknown.** 28 December, CI run 52302039654, attempt 1, commit `d737496`, Playwright 1.63.0, WebKit 26.6. After `click('text=New share')`, filling `#items textarea` timed out: the box was `text7`, not visible. [Log excerpt](evidence/webkit-composer-2026-12-28.log).
 
-What is established ([cases](evidence/webkit-composer-cases.txt), `test/webkit-newshare/explain.py`):
+What is established ([cases](evidence/webkit-composer-cases.txt), `test/webkit-newshare/explain.py`, same outcomes in Chromium and Playwright WebKit):
 - `text7` was the box already on the page: replaying those steps in Chromium gives `text7` before the press and `text8` after it.
 - So the button's handler did not clear the composer: it replaces the box as soon as it runs.
 - Not a stale locator or a slow handler: with the handler 2 seconds late, Playwright moves on to the new box and fills it.
@@ -42,4 +42,12 @@ What is established ([cases](evidence/webkit-composer-cases.txt), `test/webkit-n
 
 What is not established: why the press did not reach it. A lost input event in the browser or driver, and a press that landed elsewhere, are guesses that the log cannot separate.
 
-Attempts to reproduce (`test/webkit-newshare/loop.py`, Playwright WebKit 26.6): 18,000 presses on 31 December, six shards of 3,000, none without effect ([summary](evidence/webkit-newshare-loop-2026-12-31.txt)). That loop used one window. The test prints the page state if it happens again and does not retry.
+Attempts to reproduce (`test/webkit-newshare/loop.py`, Playwright WebKit 26.6, 31 December, [summary](evidence/webkit-newshare-loop-2026-12-31.txt)). No press was without effect.
+
+| Run | Commit | Loop | Presses |
+| --- | --- | --- | --- |
+| 52914921320 | `50a1efd` | one window, 6 shards of 3,000 | 18,000 |
+| 52954921135 | `1a420ad` | plus a second window opening 750 shares per shard; 5 shards of 1,500 (the sixth stopped on a script error before its loop) | 7,500 |
+| 52955396680 | `8de9de2` | the same, 6 shards | 9,000 |
+
+It is still not the failing run: that one had a long session behind it and ran on 28 December's runner image. The test prints the page state if it happens again and does not retry.
