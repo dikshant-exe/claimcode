@@ -1,0 +1,61 @@
+Cost of one request, and of one address repeating it through deploy/nginx.conf. 1 January 2027, node v22.24.0,
+2 cores. scripts/measure-request-cost.mjs and scripts/measure-request-flood.mjs; the memory cap is a real
+cgroup v1 limit of 1 GiB, as MemoryMax in claimcode.service. Not the real host.
+
+== before-the-fix-70d73a1
+one request each:
+plain 13.9 MB string: status 413, 63 ms, health check worst 37 ms, peak RSS 99 MB (idle 45 MB), server alive true
+empty arrays: status 400, 1039 ms, health check worst 981 ms, peak RSS 433 MB (idle 45 MB), server alive true
+empty objects: status 400, 1355 ms, health check worst 1305 ms, peak RSS 526 MB (idle 45 MB), server alive true
+unused field of nested objects: status 400, 585 ms, health check worst 539 ms, peak RSS 275 MB (idle 45 MB), server alive true
+many distinct keys: status 400, 893 ms, health check worst 823 ms, peak RSS 305 MB (idle 45 MB), server alive true
+deep nesting: status 400, 2075 ms, health check worst 2024 ms, peak RSS 812 MB (idle 45 MB), server alive true
+deep, 2 senders from one address, 40 s, in control group /sys/fs/cgroup/memory/cmprobe
+  attacker replies by status: {"400":1,"502":4}
+  other address: 6 requests, statuses 404,502, median 5 ms, worst 1584 ms
+  peak server RSS 1033 MB; server exited (code null, signal SIGKILL) after 2 s
+  control group, 1 GiB: peak 1024 MB, processes killed in this run 1
+objects, 2 senders from one address, 40 s, in control group /sys/fs/cgroup/memory/cmprobe
+  attacker replies by status: {"400":2,"502":4}
+  other address: 6 requests, statuses 404,502, median 6 ms, worst 75 ms
+  peak server RSS 1039 MB; server exited (code null, signal SIGKILL) after 4 s
+  control group, 1 GiB: peak 1024 MB, processes killed in this run 1
+name, 2 senders from one address, 40 s, in control group /sys/fs/cgroup/memory/cmprobe
+  attacker replies by status: {"201":20,"429":298}
+  other address: 6 requests, statuses 404, median 6 ms, worst 76 ms
+  peak server RSS 414 MB; server still running
+  control group, 1 GiB: peak 375 MB, processes killed in this run 0
+text, 2 senders from one address, 40 s, in control group /sys/fs/cgroup/memory/cmprobe
+  attacker replies by status: {"400":20,"429":300}
+  other address: 6 requests, statuses 404, median 7 ms, worst 171 ms
+  peak server RSS 171 MB; server still running
+  control group, 1 GiB: peak 132 MB, processes killed in this run 0
+
+== with-the-fix
+one request each:
+plain 13.9 MB string: status 413, 57 ms, health check worst 32 ms, peak RSS 100 MB (idle 45 MB), server alive true
+empty arrays: status 400, 48 ms, health check worst 31 ms, peak RSS 73 MB (idle 45 MB), server alive true
+empty objects: status 400, 53 ms, health check worst 29 ms, peak RSS 73 MB (idle 45 MB), server alive true
+unused field of nested objects: status 400, 59 ms, health check worst 43 ms, peak RSS 73 MB (idle 45 MB), server alive true
+many distinct keys: status 400, 58 ms, health check worst 42 ms, peak RSS 76 MB (idle 45 MB), server alive true
+deep nesting: status 400, 48 ms, health check worst 33 ms, peak RSS 73 MB (idle 45 MB), server alive true
+deep, 2 senders from one address, 40 s, in control group /sys/fs/cgroup/memory/cmprobe
+  attacker replies by status: {"400":100,"429":316}
+  other address: 6 requests, statuses 404, median 11 ms, worst 76 ms
+  peak server RSS 174 MB; server still running
+  control group, 1 GiB: peak 139 MB, processes killed in this run 0
+objects, 2 senders from one address, 40 s, in control group /sys/fs/cgroup/memory/cmprobe
+  attacker replies by status: {"400":100,"429":326}
+  other address: 6 requests, statuses 404, median 8 ms, worst 94 ms
+  peak server RSS 135 MB; server still running
+  control group, 1 GiB: peak 95 MB, processes killed in this run 0
+name, 2 senders from one address, 40 s, in control group /sys/fs/cgroup/memory/cmprobe
+  attacker replies by status: {"201":20,"429":300}
+  other address: 6 requests, statuses 404, median 6 ms, worst 225 ms
+  peak server RSS 414 MB; server still running
+  control group, 1 GiB: peak 380 MB, processes killed in this run 0
+text, 2 senders from one address, 40 s, in control group /sys/fs/cgroup/memory/cmprobe
+  attacker replies by status: {"400":20,"429":299}
+  other address: 6 requests, statuses 404, median 50 ms, worst 104 ms
+  peak server RSS 179 MB; server still running
+  control group, 1 GiB: peak 146 MB, processes killed in this run 0

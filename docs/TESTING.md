@@ -6,6 +6,8 @@
 - Crash points: `test/crash.test.js` kills a child process at every file and database step of each ledger change. It stands in for a crash, not a power cut.
 - Still needing hardware: Safari on macOS and iOS (including whether it shows the blank page), real phone cameras for the QR code, screen readers.
 - Failure drills: `node scripts/reliability.mjs` (add `FULL_DISK_DIR=<small tmpfs>` for a real full disk). Install rehearsal: [REHEARSAL.md](REHEARSAL.md).
+- Protections with no finding behind them: `node scripts/verify-protections.mjs` removes 53 one at a time and runs the suite (by hand, about 20 minutes). On 1 January 2027 it showed 15 that nothing noticed; `test/protections.test.js` now covers 13. The other two (unknown paths kept out of logs, the idle download timeout) have no test. [Results](evidence/protections-2027-01-01.txt).
+- Cost of a hostile request: `node scripts/measure-request-cost.mjs` and `scripts/measure-request-flood.mjs` ([results](evidence/request-cost-2027-01-01.txt)).
 - Load: `node scripts/load.mjs http://127.0.0.1:3000` against a throwaway database.
 
 CI runs the type check, unit and API tests and the browser test in all three engines.
@@ -15,7 +17,7 @@ CI runs the type check, unit and API tests and the browser test in all three eng
 Both came from moving a new page to another process because of `Cross-Origin-Opener-Policy: same-origin`.
 
 - Firefox 155: the page loads and runs, but Playwright is never told. About a third of fresh loads in the stress test (Mozilla bug 1706353). The browser tests turn the move off with a Firefox preference.
-- WebKit 26.6 on Linux: the server answers, the browser reads the answer and never shows the page. 13 of 36,000 loads with the header, 0 of 24,000 without it ([WebKit bug 327297](https://bugs.webkit.org/show_bug.cgi?id=327297), open). The application is not needed: a tiny page from Python's own server stalled 4 times in 20,000 loads with the header and 0 times in 20,000 without it (1 January 2027, [results](evidence/blank-page-control-2027-01-01.txt), `test/input-delivery/blank.py`). In each stall the driver saw the request and nothing after it, and the page stayed on `about:blank`. The browser tests use `test/serve-without-coop.js`. Run that instead of `npm start` for WebKit.
+- WebKit 26.6 on Linux: the server answers, the browser reads the answer and never shows the page. 13 of 36,000 loads with the header, 0 of 24,000 without it ([WebKit bug 327297](https://bugs.webkit.org/show_bug.cgi?id=327297), open). The application is not needed: a tiny page from Python's own server stalled 4 times in 20,000 loads with the header and 0 times in 20,000 without it (1 January 2027, [results](evidence/blank-page-control-2027-01-01.txt), `test/input-delivery/blank.py`). In each stall the driver saw the request and nothing after it, and the page stayed on `about:blank`. A second run the same day stalled 6 times in 20,000 with the header and 0 in 20,000 without ([results](evidence/blank-page-control-2-2027-01-01.txt)). The browser tests use `test/serve-without-coop.js`. Run that instead of `npm start` for WebKit.
 
 The server still sends the header (why: SECURITY_ARCHITECTURE.md) and `test/ui-api.test.js` checks it. So the Firefox and WebKit page tests do not exercise its effect; Chromium's do.
 
@@ -59,5 +61,7 @@ Ways a press can be lost (`test/input-delivery/delivery.py`, 1 January 2027, [re
 | nothing; a smooth scroll running (either way); content appearing above on mouse down | press worked |
 | the button moving, the page scrolling, or something covering the button on mouse down | lost, and `click()` still reports success |
 | the button being replaced on mouse down | lost: no click event at all |
+
+Touch on emulated `Pixel 7` (Chromium) and `iPhone 14` (WebKit) screens gave the same outcomes ([results](evidence/input-delivery-touch-2027-01-01.txt)); emulation is not a phone.
 
 The lost cases leave what the log showed: the old box still there. This shows how it **can** happen, not how it **did**. No such disturbance has been found in the application. The run's page events were not recorded, so the log cannot be matched to a case.

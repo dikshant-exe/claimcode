@@ -1,0 +1,72 @@
+Lost presses with mouse and with touch emulation: run 53140589228, commit 1975a37, 1 January 2027.
+Emulation runs a desktop engine with a phone's screen size and touch events. It is not a phone.
+
+nothing happens: {"worked": 100} (button started below the window: True)
+a smooth scroll is still running: {"worked": 100} (button started below the window: True)
+a smooth scroll the other way is running: {"worked": 100} (button started below the window: True)
+button moves on mousedown: {"LOST: click() succeeded, old box still hidden": 100} (button started below the window: True)
+    page received: ['pointerdown:button', 'mousedown:button', 'pointerup:DIV', 'mouseup:DIV', 'click:DIV', 'scrollend']
+content appears above on mousedown: {"worked": 100} (button started below the window: True)
+page scrolls on mousedown: {"LOST: click() succeeded, old box still hidden": 100} (button started below the window: True)
+    page received: ['pointerdown:button', 'mousedown:button', 'pointerup:DIV', 'mouseup:DIV', 'click:ticket', 'scrollend']
+something covers the button on mousedown: {"LOST: click() succeeded, old box still hidden": 100} (button started below the window: True)
+    page received: ['pointerdown:button', 'mousedown:button', 'pointerup:cover', 'mouseup:cover', 'click:BODY', 'scrollend']
+button is replaced on mousedown: {"LOST: click() succeeded, old box still hidden": 100} (button started below the window: True)
+    page received: ['pointerdown:button', 'mousedown:button', 'pointerup:button', 'mouseup:button', 'scrollend']
+chromium 153.0.8010.12, 100 times each
+
+nothing happens: {"worked": 100} (button started below the window: True)
+a smooth scroll is still running: {"worked": 100} (button started below the window: True)
+a smooth scroll the other way is running: {"worked": 100} (button started below the window: True)
+button moves on mousedown: {"LOST: click() succeeded, old box still hidden": 100} (button started below the window: True)
+    page received: ['scrollend', 'pointerdown:button', 'mousedown:button', 'pointerup:DIV', 'mouseup:DIV', 'click:DIV']
+content appears above on mousedown: {"worked": 100} (button started below the window: True)
+page scrolls on mousedown: {"LOST: click() succeeded, old box still hidden": 100} (button started below the window: True)
+    page received: ['scrollend', 'pointerdown:button', 'mousedown:button', 'pointerup:DIV', 'mouseup:DIV', 'click:ticket', 'scrollend']
+something covers the button on mousedown: {"LOST: click() succeeded, old box still hidden": 100} (button started below the window: True)
+    page received: ['scrollend', 'pointerdown:button', 'mousedown:button', 'pointerup:cover', 'mouseup:cover', 'click:BODY']
+button is replaced on mousedown: {"LOST: click() succeeded, old box still hidden": 100} (button started below the window: True)
+    page received: ['scrollend', 'pointerdown:button', 'mousedown:button', 'pointerup:button', 'mouseup:button']
+firefox 155.0, 100 times each
+
+nothing happens: {"worked": 100} (button started below the window: True)
+a smooth scroll is still running: {"worked": 100} (button started below the window: True)
+a smooth scroll the other way is running: {"worked": 100} (button started below the window: True)
+button moves on mousedown: {"LOST: click() succeeded, old box still hidden": 100} (button started below the window: True)
+    page received: ['scrollend', 'pointerdown:button', 'mousedown:button', 'pointerup:DIV', 'mouseup:DIV', 'click:DIV']
+content appears above on mousedown: {"worked": 100} (button started below the window: True)
+page scrolls on mousedown: {"LOST: click() succeeded, old box still hidden": 100} (button started below the window: True)
+    page received: ['scrollend', 'pointerdown:button', 'mousedown:button', 'pointerup:DIV', 'mouseup:DIV', 'click:ticket', 'scrollend']
+something covers the button on mousedown: {"LOST: click() succeeded, old box still hidden": 100} (button started below the window: True)
+    page received: ['scrollend', 'pointerdown:button', 'mousedown:button', 'pointerup:cover', 'mouseup:cover', 'click:BODY']
+button is replaced on mousedown: {"LOST: click() succeeded, old box still hidden": 100} (button started below the window: True)
+    page received: ['scrollend', 'pointerdown:button', 'mousedown:button', 'pointerup:button', 'mouseup:button']
+webkit 26.6, 100 times each
+
+nothing happens: {"worked": 100} (button started below the window: False)
+a smooth scroll is still running: {"worked": 100} (button started below the window: False)
+a smooth scroll the other way is running: {"worked": 100} (button started below the window: False)
+button moves on mousedown: {"LOST: click() succeeded, old box still hidden": 100} (button started below the window: False)
+    page received: ['scrollend', 'pointerdown:button', 'touchstart:button', 'pointerup:button', 'touchend:button', 'mousedown:button', 'mouseup:DIV', 'click:DIV', 'scrollend']
+content appears above on mousedown: {"worked": 100} (button started below the window: False)
+page scrolls on mousedown: {"LOST: click() succeeded, old box still hidden": 100} (button started below the window: False)
+    page received: ['scrollend', 'pointerdown:button', 'touchstart:button', 'pointerup:button', 'touchend:button', 'mousedown:button', 'mouseup:DIV', 'click:ticket', 'scrollend']
+something covers the button on mousedown: {"LOST: click() succeeded, old box still hidden": 100} (button started below the window: False)
+    page received: ['scrollend', 'pointerdown:button', 'touchstart:button', 'pointerup:button', 'touchend:button', 'mousedown:button', 'mouseup:cover', 'click:BODY', 'scrollend']
+button is replaced on mousedown: {"LOST: click() succeeded, old box still hidden": 100} (button started below the window: False)
+    page received: ['scrollend', 'pointerdown:button', 'touchstart:button', 'pointerup:button', 'touchend:button', 'mousedown:button', 'mouseup:button', 'scrollend']
+chromium 153.0.8010.12, emulating Pixel 7, 100 times each
+
+nothing happens: {"worked": 100} (button started below the window: True)
+a smooth scroll is still running: {"worked": 100} (button started below the window: True)
+a smooth scroll the other way is running: {"worked": 100} (button started below the window: True)
+button moves on mousedown: {"LOST: click() succeeded, old box still hidden": 100} (button started below the window: True)
+    page received: ['scrollend', 'pointerdown:button', 'touchstart:button', 'pointerup:button', 'touchend:button', 'mousedown:button', 'mouseup:DIV', 'click:DIV']
+content appears above on mousedown: {"worked": 100} (button started below the window: True)
+page scrolls on mousedown: {"LOST: click() succeeded, old box still hidden": 100} (button started below the window: True)
+    page received: ['scrollend', 'pointerdown:button', 'touchstart:button', 'pointerup:button', 'touchend:button', 'mousedown:button', 'mouseup:DIV', 'click:ticket', 'scrollend']
+something covers the button on mousedown: {"LOST: click() succeeded, old box still hidden": 100} (button started below the window: True)
+    page received: ['scrollend', 'pointerdown:button', 'touchstart:button', 'pointerup:button', 'touchend:button', 'mousedown:button', 'mouseup:cover', 'click:BODY']
+button is replaced on mousedown: {"LOST: click() succeeded, old box still hidden": 100} (button started below the window: True)
+    page received: ['scrollend', 'pointerdown:button', 'touchstart:button', 'pointerup:button', 'touchend:button', 'mousedown:button', 'mouseup:button']
+webkit 26.6, emulating iPhone 14, 100 times each

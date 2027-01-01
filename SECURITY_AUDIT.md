@@ -68,9 +68,14 @@ The reviewer also removed parts of the code to see whether tests noticed. Tests 
 | 35 | Low | `restore` ran under a running server (writes then failed until restart) | fixed: lock held by every server; `test/operations.test.js`, rehearsal |
 | 36 | Low | status called a held share active | fixed: `state`, `active: null`, and History shows "On hold by the operator"; `test/operations.test.js`, held-share section of `test/e2e.py` |
 
+## Fifth round: cost of a single request (1 January 2027)
+| # | Severity | Gap | Fix | Test |
+|---|---|---|---|---|
+| 37 | High | a body of brackets within the 14 MB limit took up to 2 GB to parse, before any rate limit. One address, inside the nginx limits, got the server killed under its 1 GB cap in seconds (reproduced, [results](docs/evidence/request-cost-2027-01-01.txt)) | at most 2,000 brackets, commas and strings, counted before parsing | `test/flood.test.js` |
+
 Every ledger write, replacement, compaction, repair and discard was interrupted at each step (`test/crash.test.js`): no case was found where an ended share returned or a good one was lost. An upload slot attack from many addresses and a traffic flood remain open (docs/DEPLOYMENT_SECURITY.md).
 
-CodeQL (JavaScript, TypeScript, Python and workflow files, `security-extended`) reports two results in test code, both judged false positives: `js/http-to-file-access` at `test/crash-child.js:6` (a helper prints its own test server's response status) and `js/file-access-to-http` at `test/nginx.test.js:43` (the test uses the certificate it has just made to verify its own local nginx). Encryption-key rotation, request limits, proxy address handling, blocked outgoing traffic and log privacy were checked again: see `scripts/reliability.mjs` and `docs/REHEARSAL.md`. There are no sessions or cookies; the only long-lived token is the 192-bit revoke key in the sender's browser, stored hashed on the server.
+CodeQL (JavaScript, TypeScript, Python and workflow files, `security-extended`) reported two results in test code at the fourth round, both judged false positives (two more, in the measuring scripts added 1 January 2027, are listed in `docs/evidence/codeql-2027-01-01.txt`): `js/http-to-file-access` at `test/crash-child.js:6` (a helper prints its own test server's response status) and `js/file-access-to-http` at `test/nginx.test.js:43` (the test uses the certificate it has just made to verify its own local nginx). Encryption-key rotation, request limits, proxy address handling, blocked outgoing traffic and log privacy were checked again: see `scripts/reliability.mjs` and `docs/REHEARSAL.md`. There are no sessions or cookies; the only long-lived token is the 192-bit revoke key in the sender's browser, stored hashed on the server.
 
 ## Status of every finding
 **Proven** means `node scripts/verify-findings.mjs <number>` passes the named tests with the fix in place and sees them fail with the fix taken out, in a throwaway copy. CI runs the whole script on every push. These are the project's own tests, written by the same assistant as the fixes: not independent verification. The script lists what it takes out and which tests it runs. It shows that the test depends on the fix, not that the fix is complete.
@@ -113,6 +118,7 @@ CodeQL (JavaScript, TypeScript, Python and workflow files, `security-extended`) 
 | 34 | `server.js` create | 200 MB and 400 shares per IPv6 /48 | fixed, proven |
 | 35 | `ledger.js` lock, operator tool | `restore` refuses while the server runs | fixed, proven |
 | 36 | `server.js` status, `public/app.js` | a held share is reported as held | fixed, proven (API); page checked by the held-share section of `test/e2e.py` |
+| 37 | `server.js` request bodies | a body made of very many parts is refused before it is parsed | fixed, proven |
 
 To reproduce a finding by hand, run its edit from `scripts/verify-findings.mjs` in your own copy and watch the test output.
 

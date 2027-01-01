@@ -1,4 +1,6 @@
 # Package for an external security reviewer
+**Claimcode is NOT production-ready.** It stays so until the real-host and device checks and an independent security review are done.
+
 Prepared by the author's AI assistant. **Nothing here is an independent review**, and none has happened. It is not a penetration test, and the service is not declared ready for production.
 
 ## Scope and state
@@ -11,7 +13,7 @@ Prepared by the author's AI assistant. **Nothing here is an independent review**
 | Kind | What | Where |
 |---|---|---|
 | Vulnerabilities found and still open | none known, apart from the accepted risks. That is the author's assistant's view, not a clean bill | |
-| Found and fixed | 36 findings, one of them High (#33) | [status of every finding](../SECURITY_AUDIT.md#status-of-every-finding) |
+| Found and fixed | 37 findings, two of them High (#33, and #37 found 1 January 2027) | [status of every finding](../SECURITY_AUDIT.md#status-of-every-finding) |
 | Accepted risks | floods, readable content without `DATA_KEY` and others | [accepted, not fixed](../SECURITY_AUDIT.md#accepted-not-fixed), "Known limits" below |
 | Unanswered questions | one WebKit test failure, a Linux WebKit blank page | "Open problems" below |
 | Never tested | a real server, Safari, real devices | "Not verified" below |
@@ -20,7 +22,7 @@ Prepared by the author's AI assistant. **Nothing here is an independent review**
 A small Node 22 service: paste text or files, get a 10-character code, open it elsewhere. No accounts. SQLite on one disk, nginx in front, no runtime packages. Server code to read first: `server.js`, `ledger.js`, `scripts/admin.js`, about 550 long, dense lines (roughly 48,000 characters); then `public/` and `deploy/`.
 
 - [Architecture](ARCHITECTURE.md), [threat model](THREAT_MODEL.md), [security design](SECURITY_ARCHITECTURE.md), [API](API.md)
-- [Backup and recovery](BACKUP_AND_RECOVERY.md), [limits](DEPLOYMENT_SECURITY.md), [findings so far, with a status for each](../SECURITY_AUDIT.md#status-of-every-finding)
+- [Backup and recovery](BACKUP_AND_RECOVERY.md), [limits](DEPLOYMENT_SECURITY.md), [deployment readiness](DEPLOYMENT_READINESS.md), [findings so far, with a status for each](../SECURITY_AUDIT.md#status-of-every-finding)
 
 ## Who may do what
 | Action | Needs | Limit |
@@ -33,6 +35,121 @@ A small Node 22 service: paste text or files, get a 10-character code, open it e
 Storage: 100 live shares and 50 MB per network, four times that per IPv6 /48, 1000 shares and 500 MB in all.
 
 "Network" is an IPv4 address or IPv6 /64, taken from `X-Forwarded-For` only with `TRUST_PROXY=1`.
+
+## Review by area
+Test names are files in `test/` without `.test.js`. "Tests" are the project's own.
+
+### 1. Authentication and authorisation
+- **Examine:** whether anything can read, revoke, check or administer without the right secret.
+- **Protection:** no accounts, cookies or web admin. The code is permission to read; a 192-bit owner token (stored hashed) is needed to revoke or check; operator actions need a shell.
+- **Files:** `server.js` (`/api/revoke`, `/api/status`), `scripts/admin.js`
+- **Tests:** `api` (password, revoke and owner check), `ui-api` (status needs the owner token), `operations`
+- **Uncertain:** anyone who learns a code can read it. The owner token sits in the sender's browser storage, so script running on the origin or a shared device can use it.
+- **Verify independently:** try to revoke or check with no, wrong, truncated or another share's token, and with held shares.
+
+### 2. Share codes and guessing
+- **Examine:** randomness, size of the code space, and every way a guess is counted or answered.
+- **Protection:** 10 characters from 31, drawn with `crypto.randomInt` (about 49.5 bits); 10 wrong codes or passwords a minute per network; one 404 for unknown, expired and revoked.
+- **Files:** `server.js` (`code`, `netKey`, `/api/retrieve`)
+- **Tests:** `api` (guessing is rate limited), `reliability` (IPv6 /64), `protections` (forwarded addresses)
+- **Uncertain:** guessing has no ceiling across networks and none per IPv6 /48 (creation and storage have one). nginx counts each IPv6 address separately. With 1,000 live shares one guess hits about 1 in 800 billion, so the odds depend on how many requests the host can take.
+- **Verify independently:** estimate the request rate the real host and edge can sustain and recompute; look for any answer or timing that tells a live code from a dead one.
+
+### 3. Uploads and downloads
+- **Examine:** what is accepted, how it is stored, and what a recipient's browser does with it.
+- **Protection:** JSON only; 14 MB body, 10 MB of files, 30 items, 200,000 characters a text; content set as text; downloads saved as generic binary; previews only for listed image, audio and video types and for files starting `%PDF-`; names cleaned; only http(s) made into links.
+- **Files:** `server.js` (create), `public/app.js` (`card`, `linked`, `saveBlob`), `public/zip.js`, `public/library.js`
+- **Tests:** `api`, `regress`, `views`, `protections`; hostile text in `test/e2e.py`
+- **Uncertain:** nothing is scanned, so a download can be malware. The sender chooses name and type. Marks such as U+061C and zero-width characters are not removed from names. The page's protections have no take-it-out checks like the server's.
+- **Verify independently:** send crafted names, types and bytes (SVG, HTML, polyglot PDF, very long names) and open them in each target browser.
+
+### 4. Path traversal and filesystem isolation
+- **Examine:** any way a request chooses a file.
+- **Protection:** uploads never become files; only a fixed map of assets is served; the service has a read-only system and one writable folder.
+- **Files:** `server.js` (`files`), `deploy/claimcode.service`, `ledger.js` (`canonical`)
+- **Tests:** `ui-api` (nothing outside the asset list can be read), `protections`, `restore` (ledger links)
+- **Uncertain:** operator-supplied paths (`DB_PATH`, `LEDGER_PATH`) are trusted. The sandbox settings have only run on a throwaway machine.
+- **Verify independently:** encoded and doubled paths through nginx; review `admin.js` file handling run as root.
+
+### 5. Archives and symlinks
+- **Examine:** whether anything unpacks an archive or follows a link chosen by a user.
+- **Protection:** the server unpacks nothing. The page only builds ZIP files, from cleaned and de-duplicated names.
+- **Files:** `public/zip.js`
+- **Tests:** `regress` (names inside a ZIP can be unpacked on Windows); ZIP download in `test/e2e.py`
+- **Uncertain:** a ZIP a user uploads is passed on as it is; unpacking it is the recipient's risk.
+- **Verify independently:** unpack generated ZIPs with Windows, macOS and Linux tools, using reserved and look-alike names.
+
+### 6. Request limits and resource exhaustion
+- **Examine:** the cost of one request, and of many, in memory, time, disk and connections.
+- **Protection:** size and time limits; at most 2,000 brackets, commas and strings in a body (finding 37); places for uploads and downloads; storage ceilings; 200 connections.
+- **Files:** `server.js` (`read`, `tooManyParts`), `deploy/nginx.conf`, `claimcode.service` (`MemoryMax`)
+- **Tests:** `limits`, `flood`, `protections`, `nginx`; `scripts/measure-request-cost.mjs` and `measure-request-flood.mjs` ([results](evidence/request-cost-2027-01-01.txt))
+- **Uncertain:** a body is received and parsed before the creation limit is checked, so a refused client still costs bandwidth and a place. A 14 MB file name still costs about 400 MB at the worst measured. Many addresses at once were not measured. No test fails if the 60-second idle download timeout is removed.
+- **Verify independently:** fuzz body shapes under the real memory cap; load from many addresses against a copy of the host.
+
+### 7. Rate limiting and abuse
+- **Examine:** whether a limit can be bypassed, reset or turned against someone else.
+- **Protection:** counters in the database (they survive restarts), keyed by network; nginx limits in front; a count that cannot be saved refuses the request.
+- **Files:** `server.js` (`bump`, `used_`, `netKey`), `deploy/nginx.conf`
+- **Tests:** `reliability`, `flood`, `hardening`, `protections`, `nginx`
+- **Uncertain:** wrong `TRUST_PROXY` or an edge service without real-IP settings breaks the limits. People behind one address share them. No abuse reporting contact exists.
+- **Verify independently:** forged and repeated `X-Forwarded-For` through the real proxy chain; IPv6 rotation.
+
+### 8. Passwords and expiry
+- **Examine:** strength against guessing, and whether an expired share can still be read.
+- **Protection:** scrypt with a random salt, constant-time comparison; 20 wrong tries per share in 15 minutes; expiry checked on every read and swept each minute.
+- **Files:** `server.js` (`hashPw`, `/api/retrieve`, `sweep`)
+- **Tests:** `api`, `regress` (per-share limit, replayed passwords), `reliability` (failed cleanup)
+- **Uncertain:** no minimum length, and only the first 100 characters count. At 20 tries per 15 minutes, all 10,000 four-digit PINs can be tried in about 5 days by someone who has the code, inside a 7-day share. The same limit lets them lock the recipient out. The server clock is trusted.
+- **Verify independently:** decide whether short passwords are acceptable; test clock jumps on the real host.
+
+### 9. Open-once and revocation
+- **Examine:** whether any order of requests, crashes and restores serves an ended share.
+- **Protection:** delete, count and ledger entry in one transaction; ledger flushed first and applied at start.
+- **Files:** `server.js`, `ledger.js`, `scripts/admin.js`
+- **Tests:** `api`, `views`, `crash`, `restore`, `hardening` (two processes)
+- **Uncertain:** killing a process is not a power cut. A share is used up before the reply arrives, so a dropped connection loses it. Rolling database and ledger back together cannot be detected.
+- **Verify independently:** power-cut tests on the chosen disk; concurrency across processes; restore sequences of your own.
+
+### 10. Encryption and keys
+- **Examine:** primitives, key derivation, nonces, what is bound to what, and key handling.
+- **Protection:** AES-256-GCM, a key per code derived by HMAC from `DATA_KEY`, random 12-byte nonce, row id as additional data; lookups and stored addresses keyed.
+- **Files:** `server.js` (`parseKey`, `codeIds`, `seal`, `unseal`)
+- **Tests:** `security`, `hardening` (rotation)
+- **Uncertain:** not end to end. Without `DATA_KEY` content is stored readable and only a warning is printed. With the key and the database, codes can be searched for offline (49.5 bits). Rotation does not re-encrypt. Nobody with cryptography expertise has reviewed it.
+- **Verify independently:** cryptographic review; check how the key is stored, copied and rotated on the host.
+
+### 11. Headers and browser security
+- **Examine:** policy on every reply, cross-site requests, the service worker.
+- **Protection:** CSP `default-src 'self'` without inline script, `frame-ancestors`, `base-uri`, `form-action`, COOP, CORP, nosniff, no referrer, HSTS when `PUBLIC_URL` is https; POST needs a JSON content type and no CORS is granted.
+- **Files:** `server.js` (`send`), `deploy/nginx.conf`, `public/sw.js`
+- **Tests:** `hardening` (CSP), `ui-api`, `security` (HSTS), `protections`, axe rules in `test/e2e.py`
+- **Uncertain:** HSTS has no `includeSubDomains` or preload. nginx's own refusals carry none of these headers. The Firefox and WebKit page tests do not exercise COOP.
+- **Verify independently:** scan the real host's replies, including errors from nginx and any edge service.
+
+### 12. Database integrity and recovery
+- **Examine:** damage, disk full, restore and upgrade.
+- **Protection:** rollback journal, integrity check at start, guarded restore, free-space floor, `secure_delete`.
+- **Files:** `server.js`, `ledger.js`, `scripts/admin.js`
+- **Tests:** `restore`, `crash`, `operations`, `limits`, `protections`; `scripts/reliability.mjs`
+- **Uncertain:** `quick_check` does not find every kind of damage. One disk, one instance. Nothing has been restored on a real host.
+- **Verify independently:** restore drill and disk-full drill on the real host; power-cut testing.
+
+### 13. Sensitive information
+- **Examine:** content, codes, tokens or addresses leaking to logs, disk, caches or other people.
+- **Protection:** `no-store` on API replies, no temporary files in nginx, addresses and codes hashed, deleted content overwritten, the worker never stores API replies.
+- **Files:** `server.js`, `deploy/nginx.conf`, `public/sw.js`, `public/library.js`
+- **Tests:** `hardening`, `regress` (damaged row and logs), `nginx`, `protections`, `restore` (ledger holds no content)
+- **Uncertain:** server memory, swap and disk snapshots can hold content. History and drafts stay readable in the browser. An edge service or host may log more than expected. No test fails if unknown paths start being logged.
+- **Verify independently:** read every log the real host produces after a session; look at browser storage on a shared device.
+
+### 14. Errors and logging
+- **Examine:** what an error tells a caller, and whether failures are noticed.
+- **Protection:** short fixed messages; one JSON line per event; parse errors masked; alerts for failures, disk, readiness and floods.
+- **Files:** `server.js` (`log`, `snapshot`, `watch`), `deploy/claimcode-health.*`
+- **Tests:** `hardening`, `flood`, `regress`
+- **Uncertain:** the JSON alerts go nowhere until the operator ships logs; only the readiness timer sends a message. Other error text (`e.message`) is logged as it is.
+- **Verify independently:** force each failure on the host and confirm a person is told.
 
 ## Ledger, in brief
 An append-only file of ended shares (hashed id, expiry, opens left), flushed before the database commits and applied at every start, so an older database cannot bring them back. If it cannot vouch for the database, every share is held. Details in ARCHITECTURE.md.
@@ -54,6 +171,7 @@ Node 22.13 or later and Python 3.
     pip install pip-audit && pip-audit -r requirements-test.txt
     node scripts/verify-findings.mjs      # each fix taken out in a throwaway copy; its test must then fail
     node scripts/reliability.mjs          # concurrency and failure drills, a few minutes
+    node scripts/verify-protections.mjs   # removes 53 core protections one at a time; about 20 minutes
     pip install -r requirements-test.txt && playwright install chromium firefox webkit
     npm start                             # then, in a second terminal: python test/e2e.py
 
@@ -77,13 +195,26 @@ Nothing below has been run. Treat each as open.
 - **A real server.** The install rehearsal runs on a disposable GitHub runner: no real domain, TLS certificate, firewall, cloud disk or power cut. Steps and checklist: [REHEARSAL.md](REHEARSAL.md).
 - **Safari on macOS or iOS.** Playwright WebKit and WebKitGTK on Linux are not Safari.
 - **Load from many addresses at once**, and behaviour behind an edge service.
-- **Screen readers and real phones.** Only automated axe checks and narrow windows.
+- **Screen readers and real phones.** Only automated axe checks, narrow windows and touch emulation.
+
+## Browser and device coverage
+| What | State | Kind |
+|---|---|---|
+| Chromium, Firefox, WebKit on Linux | full browser test in CI | automated |
+| "New share" lost once in WebKit | cause unknown; not reproduced. Ways it could happen are shown | open question, not a confirmed application defect |
+| Blank page with `Cross-Origin-Opener-Policy` | reproduces without the application (10 in 40,000 loads with the header, 0 in 40,000 without), only in Playwright's Linux WebKit so far | browser or test-environment behaviour |
+| Phone-sized screens with touch | emulated `Pixel 7` and `iPhone 14` in desktop engines, "New share" only, [same outcomes as with a mouse](evidence/input-delivery-touch-2027-01-01.txt) | emulation, not a phone |
+| Safari on macOS and iOS | not run | no Apple device |
+| Real Android or iPhone, QR scanning, on-screen keyboard, file pickers | not run | no device |
+| Screen readers (VoiceOver, TalkBack, NVDA) | not run; only automated axe rules | needs a person |
+
+Manual script for a device: create a text share and a file share; open each by code, link and QR; revoke; reload during a draft; press "New share" ten times; turn on the screen reader and repeat, noting whether the code, errors and progress are announced and where focus lands.
 
 ## Open problems
 - **WebKit, "New share" once had no effect** (CI run 52302039654, attempt 1). Evidence and analysis: [TESTING.md](TESTING.md#new-share-once-had-no-effect-in-webkit). Cause unknown, nothing fixed. A layout change between mouse down and mouse up would produce it; none has been found in the application.
 - **Linux Playwright WebKit blank page** with the header above ([WebKit bug 327297](https://bugs.webkit.org/show_bug.cgi?id=327297)). Also happens without Claimcode's code, on a test page with that header. Not seen in 10,000 loads of stock WebKitGTK; see TESTING.md and SECURITY_ARCHITECTURE.md.
 - **Tested only on a throwaway machine:** the systemd network rules (`scripts/rehearse.sh`). The nginx tests use the nginx of the test machine, not of your host.
-- **CodeQL** reports two results, both in test code and judged false positives: `test/crash-child.js:6` (a helper prints its own test server's status) and `test/nginx.test.js:43` (the test reads the certificate it has just made and uses it to verify its own local nginx). [Detail](evidence/codeql-2027-01-01.txt).
+- **CodeQL** reports four results, none in the service itself and all judged false positives: `test/crash-child.js:6` (a helper prints its own test server's status), `test/nginx.test.js:43` and `scripts/measure-request-flood.mjs:25` (a certificate just generated is used to verify a local nginx), `scripts/measure-request-cost.mjs:29` (a local measuring script prints the status and error text of the server it started). None is suppressed. [Detail](evidence/codeql-2027-01-01.txt).
 - Housekeeping: a finished branch, `verify/held-ui` (same commit as `f2d8a6a`), could not be deleted from the assistant's session (403). The owner can delete it on GitHub.
 
 ## Last fresh-clone check

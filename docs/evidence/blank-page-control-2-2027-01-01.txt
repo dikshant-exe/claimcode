@@ -1,0 +1,10 @@
+Blank page without the application, second run: 53140589228, commit 1975a37, 1 January 2027, WebKit 26.6, ubuntu-24.04.
+coop=1 is with Cross-Origin-Opener-Policy: same-origin.
+RESULT webkit 26.6 coop=0 loads=5000 failures=0 seconds=1076
+RESULT webkit 26.6 coop=0 loads=5000 failures=0 seconds=1192
+RESULT webkit 26.6 coop=0 loads=5000 failures=0 seconds=796
+RESULT webkit 26.6 coop=0 loads=5000 failures=0 seconds=804
+RESULT webkit 26.6 coop=1 loads=5000 failures=0 seconds=1396
+RESULT webkit 26.6 coop=1 loads=5000 failures=1 seconds=1855
+RESULT webkit 26.6 coop=1 loads=5000 failures=2 seconds=2135
+RESULT webkit 26.6 coop=1 loads=5000 failures=3 seconds=1745

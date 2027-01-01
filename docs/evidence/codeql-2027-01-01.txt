@@ -14,3 +14,13 @@ actions: 0 findings. python: 0 findings. javascript-typescript: 2 findings, neit
    Judged a false positive. Test code only.
 
 These dispositions are the author's assistant's own. No one independent has reviewed them.
+
+Later the same day: run 53140589190, commit 1975a37. actions 0, python 0, javascript-typescript 4:
+the two above and two in the new measuring scripts, also not suppressed or changed.
+
+3. js/file-access-to-http  scripts/measure-request-flood.mjs:25
+   Same as 2: the certificate the script has just generated is passed as `ca` to verify its own local nginx.
+
+4. js/log-injection  scripts/measure-request-cost.mjs:29
+   A script run by hand prints the status and error text of the server it started on this machine, to the
+   terminal of the person running it. Nothing from a visitor reaches it. Judged a false positive.

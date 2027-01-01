@@ -1,0 +1,56 @@
+node scripts/verify-protections.mjs on 1 January 2027, code of commit 1975a37. 'caught' names the first failing test;
+an empty name means the run failed or was stopped without naming one.
+caught   wrong-code limit  <- guessing is rate limited
+caught   password lock after 20 wrong tries  <- password guessing is limited per share across addresses
+caught   password comparison  <- password guessing is limited per share across addresses
+caught   limit on password hashing  <- correct passwords cannot be replayed to keep the server hashing
+caught   creation rate limit  <- share creation is limited to 20 per 10 minutes per network
+caught   status rate limit  <- status input is bounded and rate limited
+caught   revoke rate limit  <- revoke requests are limited
+caught   owner check on revoke  <- password, revoke and owner check
+caught   owner check on status  <- status tells held, active and gone apart, and never calls a held share ended
+caught   expiry check on read  <- failed cleanup does not serve expired shares or break live ones
+caught   held shares not served  <- killed at any step of holding shares for a damaged ledger, they are never served
+caught   one-time deletion  <- one-time survives concurrent requests
+caught   open limit  <- status tells held, active and gone apart, and never calls a held share ended
+caught   request size limit  <- a declared size over the limit is refused without waiting for the body
+caught   total file size limit  <- over 10 MB of files is refused
+caught   item count limit  <- a share holds at most 30 items
+caught   text length limit  <- over-long text says why
+caught   file name cleaning  <- round trip keeps order and bytes, sanitises names
+caught   leading dot removal  <- round trip keeps order and bytes, sanitises names
+caught   JSON content type required (cross-site posts)  <- security headers are sent and other sites cannot post forms
+caught   only the proxy-added address is used  <- behind a proxy only the address the proxy added counts
+caught   forwarded header ignored without TRUST_PROXY  <- a forwarded address counts for nothing unless a proxy is trusted
+caught   IPv6 /64 counted as one network  <- IPv6 addresses are grouped by /64, IPv4 is kept
+caught   uploads per network  <- one network cannot take a third upload place
+caught   total upload memory  <- in-progress bytes are capped
+caught   total downloads at once  <- a reader who stops reading loses the download slot after a deadline
+caught   downloads per network  <- a download cap per address leaves slots for others and spares open-once shares
+caught   total stored bytes  <- concurrent creates cannot exceed byte quota
+caught   total share count  <- totals count outcomes and warn when storage is nearly full
+caught   stored bytes per network  <- setting or rotating a key does not reset the storage limit for a network
+caught   Content-Length required  <- a create request must declare its length
+caught   retry key tied to the network  <- a repeated key returns the same share, a new key does not, and no second copy is stored
+caught   parse errors kept out of logs  <- a damaged row does not put its content in the log
+SURVIVED unknown paths kept out of logs
+caught   deleted content overwritten  <- a revoked share leaves no trace of its text in the database file
+caught   ciphertext bound to its row  <- a rotated data key still opens, revokes and lists older shares; new shares use the new key
+caught   content sealed when a key is set  <- with a data key the database holds neither the content nor a plain hash of the code
+caught   no-store on API replies  <- every asset the page uses is served with its type
+caught   nosniff  <- every reply carries the protective headers
+caught   Referrer-Policy  <- every reply carries the protective headers
+caught   X-Frame-Options  <- every reply carries the protective headers
+caught   CSP default-src  <- plugins and embedding are blocked by the content security policy
+caught   CSP frame-ancestors  <- plugins and embedding are blocked by the content security policy
+caught   CSP base-uri  <- plugins and embedding are blocked by the content security policy
+caught   CSP form-action  <- security headers are sent and other sites cannot post forms
+caught   Cross-Origin-Opener-Policy  <- security headers are sent and other sites cannot post forms
+caught   Cross-Origin-Resource-Policy  <- security headers are sent and other sites cannot post forms
+caught   Permissions-Policy  <- every reply carries the protective headers
+caught   HSTS  <- pages are compressed and revalidated; HSTS only on an https address; health check answers
+caught   upload timeout
+caught   connection ceiling  <- connections and slow requests have ceilings
+caught   header and request timeouts  <- connections and slow requests have ceilings
+SURVIVED idle download timeout
+53 removed; 2 survived; 0 bad edits
