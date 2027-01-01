@@ -27,6 +27,16 @@ const netKey=ip=>{const v4=ip.replace(/^::ffff:(?=\d+\.)/i,'');if(!net.isIPv6(v4
   const[head,tail]=v4.split('%')[0].split('::'),a=head?head.split(':'):[],b=tail?tail.split(':'):[];
   const all=tail===undefined?a:[...a,...Array(Math.max(0,8-a.length-b.length)).fill('0'),...b];
   return all.slice(0,4).map(g=>parseInt(g,16).toString(16)).join(':')+'::/64'};
+// JSON.parse builds a value for every bracket, comma and string, so one 14 MB body made of them took up to 2 GB
+// of memory. A real request has a few hundred. Counted on the bytes, before anything is built.
+const MAXPARTS=2000;
+function tooManyParts(b){let n=0;
+  for(let i=0;i<b.length;i++){const c=b[i];
+    // '"' opens a string: jump to the quote that closes it, which is one after an even number of backslashes.
+    if(c===34){for(;;){i=b.indexOf(34,i+1);if(i<0)return false;let s=i;while(b[s-1]===92)s--;if((i-s)%2===0)break}}
+    else if(c!==44&&c!==91&&c!==123)continue;
+    if(++n>MAXPARTS)return true}
+  return false}
 /** Holds the lock that keeps `admin.js restore` away for as long as this server is open. */
 function createApp(options={}){
   const file=options.db??':memory:';
@@ -106,7 +116,7 @@ function buildApp({db:file=':memory:',now=Date.now,trustProxy=false,quota=500e6,
   const read=(req,limit)=>new Promise((ok,no)=>{const c=[];let n=0;const t=setTimeout(()=>fail(408),uploadMs);
     const fail=e=>{clearTimeout(t);req.removeAllListeners('data');req.resume();no(e)};
     req.on('data',d=>{n+=d.length;if(n>limit)fail(413);else c.push(d)});
-    req.on('end',()=>{clearTimeout(t);try{ok(JSON.parse(Buffer.concat(c).toString()))}catch{no(400)}});
+    req.on('end',()=>{clearTimeout(t);try{const raw=Buffer.concat(c);if(tooManyParts(raw))return no(400);ok(JSON.parse(raw.toString()))}catch{no(400)}});
     req.on('error',()=>fail(400));req.on('close',()=>{if(!req.complete)fail(400)})});
   // The rest of a refused upload is read and thrown away before answering: closing on a sender mid-body
   // resets the connection, and they never learn why. Nothing is kept, and requestTimeout bounds the wait.

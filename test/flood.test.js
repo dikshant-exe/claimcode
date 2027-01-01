@@ -69,3 +69,15 @@ test('one IPv6 /48 cannot fill the store by changing /64, in bytes or in number'
     assert.equal(await create('203.0.113.9',size),201);
   }
 });
+
+// Building a JavaScript value costs memory for every bracket and comma, so a 14 MB body made of them used up
+// the 1 GB the service is given. A real request has a few hundred at most.
+test('a body made of very many parts is refused before it is parsed',async t=>{const{api}=await start(t);
+  for(const junk of[Array(3000).fill([]),Array(3000).fill({}),Array(3000).fill(''),Array.from({length:3000},()=>0),JSON.parse('['.repeat(3000)+']'.repeat(3000))])
+    assert.equal((await api('shares',{...text(),unused:junk})).status,400)});
+test('brackets, commas and quotes inside text are not counted as parts',async t=>{const{api}=await start(t);
+  const awkward=['[{,"'.repeat(5000),'\\'.repeat(999),'\\"[,'.repeat(3000),'é]",{'.repeat(3000),'ends with a backslash \\'];
+  const items=Array.from({length:30},(_,i)=>({kind:'text',text:awkward[i%awkward.length],as:'code'}));
+  const made=await api('shares',{items,minutes:60,once:false,maxViews:5,password:'[,{"'.repeat(20),key:'a'.repeat(32)});
+  assert.equal(made.status,201);
+  assert.deepEqual((await api('retrieve',{code:made.code,password:'[,{"'.repeat(20)})).items,items)});

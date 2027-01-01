@@ -40,6 +40,7 @@ const CASES = [
   [34, '/48 storage ceiling', 'flood', 'cannot fill the store by changing', [S, '||wide.n+bytes>4*perAddr||wide.c>=4*perAddrShares', '']],
   [35, 'restore guard', 'operations', 'restore', [A, 'if(!alone)fail(', 'if(false)fail(']],
   [36, 'held status', 'operations', 'status tells held', [S, "return id===undefined?'gone':isHeld(id)?'held':'active'});", "return id===undefined?'gone':'active'});"]],
+  [37, 'limit on the parts of a request body', 'flood', 'very many parts', [S, 'if(tooManyParts(raw))return no(400);', '']],
   ['flush', 'fsync of a ledger entry', 'crash', 'flushed to the ledger before', [L, 'at+done);fs.fsyncSync(d)}', 'at+done)}']],
   ['replace', 'fsync before rename', 'crash', 'replaced by writing beside', [L, "join(''));fs.fsyncSync(d)}finally", "join(''))}finally"]],
 ];
