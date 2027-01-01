@@ -1,0 +1,16 @@
+CodeQL, run 53107920098, commit 903449c, security-extended (javascript-typescript, actions, python).
+actions: 0 findings. python: 0 findings. javascript-typescript: 2 findings, neither suppressed or changed.
+
+1. js/http-to-file-access  test/crash-child.js:6
+   "Write to file system depends on Untrusted data."
+   Line 6 is a print helper, fs.writeSync(1, line + '\n'): file descriptor 1 is standard output, not a file.
+   The flagged value comes from line 42, say('done ' + r.status): the numeric status of a request the
+   test makes to the server it started itself. Judged a false positive. Test code only.
+
+2. js/file-access-to-http  test/nginx.test.js:43
+   "Outbound network request depends on file data."
+   The file is the certificate the test has just generated. It is passed as `ca` to https.request to the
+   test's own nginx on 127.0.0.1: it is what the reply is verified against, and is not sent as data.
+   Judged a false positive. Test code only.
+
+These dispositions are the author's assistant's own. No one independent has reviewed them.

@@ -15,7 +15,7 @@ CI runs the type check, unit and API tests and the browser test in all three eng
 Both came from moving a new page to another process because of `Cross-Origin-Opener-Policy: same-origin`.
 
 - Firefox 155: the page loads and runs, but Playwright is never told. About a third of fresh loads in the stress test (Mozilla bug 1706353). The browser tests turn the move off with a Firefox preference.
-- WebKit 26.6 on Linux: the server answers, the browser reads the answer and never shows the page. 13 of 36,000 loads with the header, 0 of 24,000 without it ([WebKit bug 327297](https://bugs.webkit.org/show_bug.cgi?id=327297), open). The browser tests use `test/serve-without-coop.js`. Run that instead of `npm start` for WebKit.
+- WebKit 26.6 on Linux: the server answers, the browser reads the answer and never shows the page. 13 of 36,000 loads with the header, 0 of 24,000 without it ([WebKit bug 327297](https://bugs.webkit.org/show_bug.cgi?id=327297), open). The application is not needed: a tiny page from Python's own server stalled 4 times in 20,000 loads with the header and 0 times in 20,000 without it (1 January 2027, [results](evidence/blank-page-control-2027-01-01.txt), `test/input-delivery/blank.py`). In each stall the driver saw the request and nothing after it, and the page stayed on `about:blank`. The browser tests use `test/serve-without-coop.js`. Run that instead of `npm start` for WebKit.
 
 The server still sends the header (why: SECURITY_ARCHITECTURE.md) and `test/ui-api.test.js` checks it. So the Firefox and WebKit page tests do not exercise its effect; Chromium's do.
 
@@ -51,3 +51,13 @@ Attempts to reproduce (`test/webkit-newshare/loop.py`, Playwright WebKit 26.6, 3
 | 52955396680 | `8de9de2` | the same, 6 shards | 9,000 |
 
 It is still not the failing run: that one had a long session behind it and ran on 28 December's runner image. The test prints the page state if it happens again and does not retry.
+
+Ways a press can be lost (`test/input-delivery/delivery.py`, 1 January 2027, [results](evidence/input-delivery-2027-01-01.txt)). The test adds one disturbance and presses "New share" 100 times per case. Chromium, Firefox and WebKit gave the same outcomes. The button started below the window in every case, so the driver had to scroll first.
+
+| Added by the test | Outcome |
+| --- | --- |
+| nothing; a smooth scroll running (either way); content appearing above on mouse down | press worked |
+| the button moving, the page scrolling, or something covering the button on mouse down | lost, and `click()` still reports success |
+| the button being replaced on mouse down | lost: no click event at all |
+
+The lost cases leave what the log showed: the old box still there. This shows how it **can** happen, not how it **did**. No such disturbance has been found in the application. The run's page events were not recorded, so the log cannot be matched to a case.

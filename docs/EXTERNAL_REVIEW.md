@@ -80,11 +80,20 @@ Nothing below has been run. Treat each as open.
 - **Screen readers and real phones.** Only automated axe checks and narrow windows.
 
 ## Open problems
-- **WebKit, "New share" once had no effect** (CI run 52302039654, attempt 1). Evidence and analysis: [TESTING.md](TESTING.md#new-share-once-had-no-effect-in-webkit). Cause unknown, nothing fixed.
-- **Linux Playwright WebKit blank page** with the header above ([WebKit bug 327297](https://bugs.webkit.org/show_bug.cgi?id=327297)). Not seen in 10,000 loads of stock WebKitGTK; see TESTING.md and SECURITY_ARCHITECTURE.md.
+- **WebKit, "New share" once had no effect** (CI run 52302039654, attempt 1). Evidence and analysis: [TESTING.md](TESTING.md#new-share-once-had-no-effect-in-webkit). Cause unknown, nothing fixed. A layout change between mouse down and mouse up would produce it; none has been found in the application.
+- **Linux Playwright WebKit blank page** with the header above ([WebKit bug 327297](https://bugs.webkit.org/show_bug.cgi?id=327297)). Also happens without Claimcode's code, on a test page with that header. Not seen in 10,000 loads of stock WebKitGTK; see TESTING.md and SECURITY_ARCHITECTURE.md.
 - **Tested only on a throwaway machine:** the systemd network rules (`scripts/rehearse.sh`). The nginx tests use the nginx of the test machine, not of your host.
-- **CodeQL** reports two results, both in test code and judged false positives: `test/crash-child.js:6` (a helper prints its own test server's status) and `test/nginx.test.js:43` (the test reads the certificate it has just made and uses it to verify its own local nginx).
+- **CodeQL** reports two results, both in test code and judged false positives: `test/crash-child.js:6` (a helper prints its own test server's status) and `test/nginx.test.js:43` (the test reads the certificate it has just made and uses it to verify its own local nginx). [Detail](evidence/codeql-2027-01-01.txt).
 - Housekeeping: a finished branch, `verify/held-ui` (same commit as `f2d8a6a`), could not be deleted from the assistant's session (403). The owner can delete it on GitHub.
+
+## Last fresh-clone check
+Commit `903449c`, 1 January 2027: every command above exited 0 (158 tests, none skipped; 31 of 31 protections fail their test when removed; the browser test in Chromium only). Firefox and WebKit ran in CI on the same commit. [Exact commands, versions and results](evidence/fresh-clone-903449c.txt).
+
+## Before production
+- A rehearsal on the real host: domain, TLS, firewall, disk, backup and restore, alerts reaching a person.
+- Safari on macOS and iOS, including the blank page.
+- An independent security review.
+- The owner's decision on the accepted risks, above all floods and readable content on a compromised host.
 
 ## Please verify
 1. Can any sequence of crash, restore, concurrency or operator command serve a revoked or used-up share?

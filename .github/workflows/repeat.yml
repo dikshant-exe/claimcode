@@ -1,6 +1,6 @@
 name: Repeated browser tests
 # Runs the whole browser suite many times in a row, to show whether it is stable.
-# Run by hand, or by changing this file (last run for: external-review readiness, f2d8a6a code). Not part of the normal checks.
+# Run by hand, or by changing this file (last run for: verification after 903449c). Not part of the normal checks.
 on:
   workflow_dispatch:
   push:

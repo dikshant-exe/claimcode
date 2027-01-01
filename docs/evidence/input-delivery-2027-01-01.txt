@@ -1,0 +1,44 @@
+Lost presses: run 53107920186, commit 903449c, 1 January 2027. test/input-delivery/delivery.py, 100 presses per case per browser.
+Every disturbance is added by the test. The application does none of them that we know of.
+
+nothing happens: {"worked": 100} (button started below the window: True)
+a smooth scroll is still running: {"worked": 100} (button started below the window: True)
+a smooth scroll the other way is running: {"worked": 100} (button started below the window: True)
+button moves on mousedown: {"LOST: click() succeeded, old box still hidden": 100} (button started below the window: True)
+    page received: ['pointerdown:button', 'mousedown:button', 'pointerup:DIV', 'mouseup:DIV', 'click:DIV', 'scrollend']
+content appears above on mousedown: {"worked": 100} (button started below the window: True)
+page scrolls on mousedown: {"LOST: click() succeeded, old box still hidden": 100} (button started below the window: True)
+    page received: ['pointerdown:button', 'mousedown:button', 'pointerup:DIV', 'mouseup:DIV', 'click:ticket', 'scrollend']
+something covers the button on mousedown: {"LOST: click() succeeded, old box still hidden": 100} (button started below the window: True)
+    page received: ['pointerdown:button', 'mousedown:button', 'pointerup:cover', 'mouseup:cover', 'click:BODY', 'scrollend']
+button is replaced on mousedown: {"LOST: click() succeeded, old box still hidden": 100} (button started below the window: True)
+    page received: ['pointerdown:button', 'mousedown:button', 'pointerup:button', 'mouseup:button', 'scrollend']
+chromium 153.0.8010.12, 100 times each
+
+nothing happens: {"worked": 100} (button started below the window: True)
+a smooth scroll is still running: {"worked": 100} (button started below the window: True)
+a smooth scroll the other way is running: {"worked": 100} (button started below the window: True)
+button moves on mousedown: {"LOST: click() succeeded, old box still hidden": 100} (button started below the window: True)
+    page received: ['scrollend', 'pointerdown:button', 'mousedown:button', 'pointerup:DIV', 'mouseup:DIV', 'click:DIV']
+content appears above on mousedown: {"worked": 100} (button started below the window: True)
+page scrolls on mousedown: {"LOST: click() succeeded, old box still hidden": 100} (button started below the window: True)
+    page received: ['scrollend', 'pointerdown:button', 'mousedown:button', 'pointerup:DIV', 'mouseup:DIV', 'click:ticket', 'scrollend']
+something covers the button on mousedown: {"LOST: click() succeeded, old box still hidden": 100} (button started below the window: True)
+    page received: ['scrollend', 'pointerdown:button', 'mousedown:button', 'pointerup:cover', 'mouseup:cover', 'click:BODY']
+button is replaced on mousedown: {"LOST: click() succeeded, old box still hidden": 100} (button started below the window: True)
+    page received: ['scrollend', 'pointerdown:button', 'mousedown:button', 'pointerup:button', 'mouseup:button']
+firefox 155.0, 100 times each
+
+nothing happens: {"worked": 100} (button started below the window: True)
+a smooth scroll is still running: {"worked": 100} (button started below the window: True)
+a smooth scroll the other way is running: {"worked": 100} (button started below the window: True)
+button moves on mousedown: {"LOST: click() succeeded, old box still hidden": 100} (button started below the window: True)
+    page received: ['scrollend', 'pointerdown:button', 'mousedown:button', 'pointerup:DIV', 'mouseup:DIV', 'click:DIV']
+content appears above on mousedown: {"worked": 100} (button started below the window: True)
+page scrolls on mousedown: {"LOST: click() succeeded, old box still hidden": 100} (button started below the window: True)
+    page received: ['scrollend', 'pointerdown:button', 'mousedown:button', 'pointerup:DIV', 'mouseup:DIV', 'click:ticket', 'scrollend']
+something covers the button on mousedown: {"LOST: click() succeeded, old box still hidden": 100} (button started below the window: True)
+    page received: ['scrollend', 'pointerdown:button', 'mousedown:button', 'pointerup:cover', 'mouseup:cover', 'click:BODY']
+button is replaced on mousedown: {"LOST: click() succeeded, old box still hidden": 100} (button started below the window: True)
+    page received: ['scrollend', 'pointerdown:button', 'mousedown:button', 'pointerup:button', 'mouseup:button']
+webkit 26.6, 100 times each
