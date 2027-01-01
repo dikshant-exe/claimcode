@@ -8,8 +8,11 @@ from playwright.sync_api import sync_playwright
 U = os.environ.get('BASE_URL', 'http://localhost:3300')
 BROWSER = os.environ.get('BROWSER_NAME', 'chromium')
 REPEAT = int(os.environ.get('REPEAT', '20'))
+# DEVICE='Pixel 7' or 'iPhone 14' presses with a finger on that device's screen size. It is emulation in a desktop
+# engine, not a phone.
+DEVICE = os.environ.get('DEVICE')
 BUTTON = "[...document.querySelectorAll('#ticket button')].find(b => b.textContent === 'New share')"
-WATCH = """() => { window.seen = []; for (const type of ['pointerdown','mousedown','pointerup','mouseup','click','scrollend'])
+WATCH = """() => { window.seen = []; for (const type of ['touchstart','touchend','pointerdown','mousedown','pointerup','mouseup','click','scrollend'])
   addEventListener(type, e => seen.push(type === 'scrollend' ? type : type + ':' + (e.target.textContent === 'New share' ? 'button' : (e.target.id || e.target.tagName))), true) }"""
 # "on mousedown" cases run once, on the next mousedown anywhere.
 ON_DOWN = "() => addEventListener('mousedown', () => {{ {0} }}, {{capture: true, once: true}})"
@@ -26,11 +29,12 @@ CASES = {
 results = {}
 with sync_playwright() as p:
     browser = getattr(p, BROWSER).launch(); n = 0
+    screen = p.devices[DEVICE] if DEVICE else {'viewport': {'width': 1280, 'height': 900}}
     for name, disturb in CASES.items():
         tally = {}; example = None
         for _ in range(REPEAT):
             n += 1
-            context = browser.new_context(viewport={'width': 1280, 'height': 900}, service_workers='block',
+            context = browser.new_context(**{k: v for k, v in screen.items() if k != 'default_browser_type'}, service_workers='block',
                                           extra_http_headers={'X-Forwarded-For': f'10.7.{n >> 8}.{n & 255}'})
             page = context.new_page(); page.goto(U)
             page.fill('#items textarea', 'x'); page.click('#make'); page.wait_for_selector('#ticket output')
@@ -39,7 +43,7 @@ with sync_playwright() as p:
             page.evaluate(WATCH)
             if disturb: page.evaluate(disturb)
             try:
-                page.click('text=New share', timeout=5000)
+                (page.tap if DEVICE else page.click)('text=New share', timeout=5000)
             except Exception:
                 outcome = 'click() reported a failure'
             else:
@@ -53,5 +57,5 @@ with sync_playwright() as p:
             context.close()
         results[name] = tally
         print(f'{name}: {json.dumps(tally)} (button started below the window: {below})' + (f'\n    page received: {example}' if example else ''), flush=True)
-    print(f'{BROWSER} {browser.version}, {REPEAT} times each'); browser.close()
+    print(f'{BROWSER} {browser.version}{", emulating " + DEVICE if DEVICE else ""}, {REPEAT} times each'); browser.close()
 raise SystemExit(0 if results['nothing happens'] == {'worked': REPEAT} else 1)
