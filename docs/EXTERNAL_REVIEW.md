@@ -218,7 +218,7 @@ Manual script for a device: create a text share and a file share; open each by c
 - Housekeeping: a finished branch, `verify/held-ui` (same commit as `f2d8a6a`), could not be deleted from the assistant's session (403). The owner can delete it on GitHub.
 
 ## Last fresh-clone check
-Commit `903449c`, 1 January 2027: every command above exited 0 (158 tests, none skipped; 31 of 31 protections fail their test when removed; the browser test in Chromium only). Firefox and WebKit ran in CI on the same commit. [Exact commands, versions and results](evidence/fresh-clone-903449c.txt).
+Commit `c718b32`, 1 January 2027: every command that ran exited 0 (169 tests, none skipped; 32 of 32 protections behind findings fail their test when removed; the browser test in Chromium only). Firefox and WebKit ran in CI. [Exact commands, versions and results](evidence/fresh-clone-c718b32.txt).
 
 ## Before production
 - A rehearsal on the real host: domain, TLS, firewall, disk, backup and restore, alerts reaching a person.

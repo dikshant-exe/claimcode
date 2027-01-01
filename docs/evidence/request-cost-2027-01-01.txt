@@ -59,3 +59,6 @@ text, 2 senders from one address, 40 s, in control group /sys/fs/cgroup/memory/c
   other address: 6 requests, statuses 404, median 50 ms, worst 104 ms
   peak server RSS 179 MB; server still running
   control group, 1 GiB: peak 146 MB, processes killed in this run 0
+
+Differential check of the counter: 200,000 random JSON values (quotes, backslashes, brackets, non-ASCII, lone
+surrogates), its count compared with one worked out from the value: no disagreements.

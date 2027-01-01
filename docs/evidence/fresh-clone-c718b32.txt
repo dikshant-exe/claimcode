@@ -1,0 +1,66 @@
+Fresh clone of beta, 2027-01-01T13:46:13Z
+commit c718b32136177190d769b27b68e41dc3459cd94c
+Linux 6.18.44-fc-v5796; Ubuntu 24.04.5 LTS
+node v22.24.0, npm 10.9.9, Python 3.13.18, playwright 1.63.0, nginx version: nginx/1.24.0 (Ubuntu), OpenSSL 3.0.13, pip-audit 2.10.1
+exit 0  npm ci
+      found 0 vulnerabilities
+exit 0  npm test
+      # tests 169
+      # pass 169
+      # fail 0
+      # skipped 0
+exit 0  npx tsc -p jsconfig.json
+exit 0  git diff --check
+exit 0  git diff --check 4b825dc642cb6eb9a060e54bf8d69288fbee4904 HEAD -- server.js ledger.js scripts test docs
+exit 0  npm audit
+      found 0 vulnerabilities
+exit 0  pip-audit -r requirements-test.txt
+      No known vulnerabilities found
+exit 0  node scripts/verify-findings.mjs
+      every listed finding has a test that fails without its fix
+exit 0  node scripts/reliability.mjs
+      all drills passed
+exit 0  python3 test/e2e.py
+      E2E PASS (chromium)
+      E2E LIBRARY PASS (chromium)
+      E2E SCENARIOS PASS (chromium)
+      E2E SHARING BOX PASS (chromium)
+      E2E REGRESSIONS PASS (chromium)
+      E2E PAGES PASS (chromium)
+      E2E HELD SHARES PASS (chromium)
+not run here: test/e2e.py in Firefox and WebKit (the browser download host is blocked in this sandbox)
+working tree after: 0 changed files
+
+verify-findings (29 findings with a take-it-out check, plus #37 and the flush and replace safeguards):
+ok   #1 without total download deadline: with the fix 1 passed, 0 failed; without it 1 failed
+ok   #2 without older data keys: with the fix 2 passed, 0 failed; without it 1 failed
+ok   #5 without keyed address hashes: with the fix 1 passed, 0 failed; without it 1 failed
+ok   #6 without configuration checks: with the fix 1 passed, 0 failed; without it 1 failed
+ok   #7 without owner-only database file: with the fix 1 passed, 0 failed; without it 1 failed
+ok   #8 without 507 for a full disk: with the fix 1 passed, 0 failed; without it 1 failed
+ok   #9 without object-src 'none': with the fix 1 passed, 0 failed; without it 1 failed
+ok   #11 without nginx request-rate limit on the API: with the fix 1 passed, 0 failed; without it 1 failed
+ok   #15 without no temporary files for API responses: with the fix 1 passed, 0 failed; without it 1 failed
+ok   #12 without audit line for removal: with the fix 1 passed, 0 failed; without it 1 failed
+ok   #14 without counting that cannot be skipped: with the fix 1 passed, 0 failed; without it 1 failed
+ok   #16 without applying the ledger at start: with the fix 2 passed, 0 failed; without it 2 failed
+ok   #17 without free-space floor: with the fix 1 passed, 0 failed; without it 1 failed
+ok   #19 without checks before each change (wrong path): with the fix 2 passed, 0 failed; without it 2 failed
+ok   #20 without readiness check of the ledger (swapped while running): with the fix 1 passed, 0 failed; without it 1 failed
+ok   #23 without refusal before the first start: with the fix 1 passed, 0 failed; without it 1 failed
+ok   #24 without both checks of what is at the ledger path: with the fix 1 passed, 0 failed; without it 1 failed
+ok   #21 without writing through a ledger link: with the fix 1 passed, 0 failed; without it 1 failed
+ok   #25 without free space on the ledger's volume: with the fix 1 passed, 0 failed; without it 1 failed
+ok   #26 without integrity check at start: with the fix 3 passed, 0 failed; without it 3 failed
+ok   #27 without admin.js hold: with the fix 1 passed, 0 failed; without it 1 failed
+ok   #28 without download allowance: with the fix 1 passed, 0 failed; without it 1 failed
+ok   #29 without separate places for small uploads: with the fix 2 passed, 0 failed; without it 1 failed
+ok   #30 without /48 ceiling on creation: with the fix 1 passed, 0 failed; without it 1 failed
+ok   #31 without readiness log line: with the fix 1 passed, 0 failed; without it 1 failed
+ok   #33 without share count per network: with the fix 1 passed, 0 failed; without it 1 failed
+ok   #34 without /48 storage ceiling: with the fix 1 passed, 0 failed; without it 1 failed
+ok   #35 without restore guard: with the fix 5 passed, 0 failed; without it 3 failed
+ok   #36 without held status: with the fix 1 passed, 0 failed; without it 1 failed
+ok   #37 without limit on the parts of a request body: with the fix 1 passed, 0 failed; without it 1 failed
+ok   #flush without fsync of a ledger entry: with the fix 1 passed, 0 failed; without it 1 failed
+ok   #replace without fsync before rename: with the fix 1 passed, 0 failed; without it 1 failed
