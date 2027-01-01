@@ -1,28 +1,28 @@
 Blank page without the application: run 53107920186, commit 903449c, test/input-delivery/blank.py, WebKit 26.6, ubuntu-24.04.
 Python's own server, one tiny page, a fresh context per load, 15 s timeout.
 
-FAIL 872 Page.goto: Timeout 15000ms exceeded. 
-  driver saw [(0.01, 'request')] 
+FAIL 872 Page.goto: Timeout 15000ms exceeded.
+  driver saw [(0.01, 'request')]
   page.url about:blank
-  document complete / 
+  document complete /
 RESULT webkit 26.6 coop=1 loads=5000 failures=1 seconds=1811
 
-FAIL 1880 Page.goto: Timeout 15000ms exceeded. 
-  driver saw [(0.01, 'request')] 
+FAIL 1880 Page.goto: Timeout 15000ms exceeded.
+  driver saw [(0.01, 'request')]
   page.url about:blank
-  document complete / 
+  document complete /
 RESULT webkit 26.6 coop=1 loads=5000 failures=1 seconds=2034
 
-FAIL 419 Page.goto: Timeout 15000ms exceeded. 
-  driver saw [(0.01, 'request')] 
+FAIL 419 Page.goto: Timeout 15000ms exceeded.
+  driver saw [(0.01, 'request')]
   page.url about:blank
-  document complete / 
+  document complete /
 RESULT webkit 26.6 coop=1 loads=5000 failures=1 seconds=1696
 
-FAIL 4640 Page.goto: Timeout 15000ms exceeded. 
-  driver saw [(0.01, 'request')] 
+FAIL 4640 Page.goto: Timeout 15000ms exceeded.
+  driver saw [(0.01, 'request')]
   page.url about:blank
-  document complete / 
+  document complete /
 RESULT webkit 26.6 coop=1 loads=5000 failures=1 seconds=1475
 
 RESULT webkit 26.6 coop=0 loads=5000 failures=0 seconds=962
