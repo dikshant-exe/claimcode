@@ -10,25 +10,32 @@ const POW_K = (() => {
   return k;
 })();
 
-/** The first 32 bits of the SHA-256 of an ASCII string. */
+// Reused between calls, and the rotations are written out: a phone has to run this many thousands of times.
+const POW_W = new Int32Array(64), POW_H = new Int32Array(8), POW_M = new Int32Array(64);
+const POW_START = [0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a, 0x510e527f, 0x9b05688c, 0x1f83d9ab, 0x5be0cd19];
+
+/** The first 32 bits of the SHA-256 of an ASCII string of up to 247 characters. */
 function shaHead(text) {
-  const words = new Int32Array(((text.length + 8 >> 6) + 1) * 16), w = new Int32Array(64);
-  for (let i = 0; i < text.length; i++) words[i >> 2] |= text.charCodeAt(i) << (24 - (i % 4) * 8);
-  words[text.length >> 2] |= 0x80 << (24 - (text.length % 4) * 8);
-  words[words.length - 1] = text.length * 8;
-  const H = [0x6a09e667, 0xbb67ae85 | 0, 0x3c6ef372, 0xa54ff53a | 0, 0x510e527f, 0x9b05688c | 0, 0x1f83d9ab, 0x5be0cd19];
-  const rot = (x, n) => (x >>> n) | (x << (32 - n));
-  for (let block = 0; block < words.length; block += 16) {
-    let [a, b, c, d, e, f, g, h] = H;
+  const length = text.length, end = ((length + 8 >> 6) + 1) * 16, w = POW_W, m = POW_M, H = POW_H;
+  m.fill(0, 0, end);
+  for (let i = 0; i < length; i++) m[i >> 2] |= text.charCodeAt(i) << (24 - (i & 3) * 8);
+  m[length >> 2] |= 0x80 << (24 - (length & 3) * 8);
+  m[end - 1] = length * 8;
+  H.set(POW_START);
+  for (let block = 0; block < end; block += 16) {
+    let a = H[0], b = H[1], c = H[2], d = H[3], e = H[4], f = H[5], g = H[6], h = H[7];
     for (let i = 0; i < 64; i++) {
-      if (i < 16) w[i] = words[block + i];
-      else w[i] = (w[i - 16] + (rot(w[i - 15], 7) ^ rot(w[i - 15], 18) ^ (w[i - 15] >>> 3))
-        + w[i - 7] + (rot(w[i - 2], 17) ^ rot(w[i - 2], 19) ^ (w[i - 2] >>> 10))) | 0;
-      const one = (h + (rot(e, 6) ^ rot(e, 11) ^ rot(e, 25)) + ((e & f) ^ (~e & g)) + POW_K[i] + w[i]) | 0;
-      const two = ((rot(a, 2) ^ rot(a, 13) ^ rot(a, 22)) + ((a & b) ^ (a & c) ^ (b & c))) | 0;
+      if (i < 16) w[i] = m[block + i];
+      else {
+        const x = w[i - 15], y = w[i - 2];
+        w[i] = (w[i - 16] + ((x >>> 7 | x << 25) ^ (x >>> 18 | x << 14) ^ (x >>> 3))
+          + w[i - 7] + ((y >>> 17 | y << 15) ^ (y >>> 19 | y << 13) ^ (y >>> 10))) | 0;
+      }
+      const one = (h + ((e >>> 6 | e << 26) ^ (e >>> 11 | e << 21) ^ (e >>> 25 | e << 7)) + ((e & f) ^ (~e & g)) + POW_K[i] + w[i]) | 0;
+      const two = (((a >>> 2 | a << 30) ^ (a >>> 13 | a << 19) ^ (a >>> 22 | a << 10)) + ((a & b) ^ (a & c) ^ (b & c))) | 0;
       h = g; g = f; f = e; e = (d + one) | 0; d = c; c = b; b = a; a = (one + two) | 0;
     }
-    [a, b, c, d, e, f, g, h].forEach((v, i) => { H[i] = (H[i] + v) | 0; });
+    H[0] += a; H[1] += b; H[2] += c; H[3] += d; H[4] += e; H[5] += f; H[6] += g; H[7] += h;
   }
   return H[0] >>> 0;
 }
