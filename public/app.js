@@ -37,6 +37,9 @@ const say = text => {
 const copy = (text, done = 'Copied.') => navigator.clipboard.writeText(text)
   .then(() => say(done), () => say('Copy was blocked. Select the text and copy it yourself.'));
 
+// The same rule as server.js, which enforces it for itself. Tested before upper-casing.
+const PASSWORD = /^[A-Za-z0-9]{6}$/;
+const BAD_PASSWORD = 'A password must be exactly 6 letters (A–Z) or numbers (0–9).';
 const offline = 'Could not reach the server. Check your connection and try again.';
 const api = async (url, body) => {
   let r, d;
@@ -362,6 +365,11 @@ async function create() {
     const texts = draft.filter(i => i.kind === 'text'), chosen = draft.filter(i => i.kind === 'file').map(i => i.file);
     if (!draft.length) throw Error('Add some text or a file first.');
     if (draft.length > MAX_ITEMS) throw Error(`A share holds up to ${MAX_ITEMS} items.`);
+    const password = $('#newpw').value;
+    if (password && !PASSWORD.test(password)) {
+      $('#newpw').focus();
+      throw Error(BAD_PASSWORD);
+    }
     $('#progress').hidden = false;
     $('#bar').value = 0;
     /** @type {any[]} */
@@ -369,7 +377,7 @@ async function create() {
     for (const i of draft) items.push(i.kind === 'text' ? { kind: 'text', text: i.text, as: i.as }
       : { kind: 'file', name: i.file.name, type: i.file.type, data: (await dataUrl(i.file)).split(',')[1] || '' });
     if (cancelled) throw Error('Upload cancelled. Your items are still here.');
-    const options = { minutes: minutes(), password: $('#newpw').value, once: $('#once').checked, maxViews: +$('#maxViews').value || undefined };
+    const options = { minutes: minutes(), password: password.toUpperCase(), once: $('#once').checked, maxViews: +$('#maxViews').value || undefined };
     const request = JSON.stringify({ items, ...options });
     const body = JSON.stringify({ items, ...options, key: requestKey(request) });
     if (new Blob([body]).size > MAX_BODY) throw Error('This share is too large. Remove some text or files.');
@@ -572,6 +580,8 @@ const format = code => code.length > 5 ? pretty(code) : code;
 let unsaved = false;
 addEventListener('beforeunload', e => { if (unsaved) e.preventDefault(); });
 
+/** The code the server has said takes a six-character password. */
+let sixFor = '';
 $('#code').oninput = e => {
   const input = e.target;
   if (input.selectionStart === input.value.length || input.value.includes('#')) input.value = format(clean(input.value));
@@ -693,14 +703,22 @@ $('#get').onsubmit = async e => {
   go.textContent = 'Opening…';
   $('#codebox').classList.add('busy');
   try {
-    const d = await api('/api/retrieve', { code, password: $('#pw').value });
+    // A share made before the six-character rule may have any password, so it is sent exactly as typed.
+    let password = $('#pw').value;
+    if (sixFor === code && password) {
+      if (!PASSWORD.test(password)) { $('#pw').focus(); throw Error(BAD_PASSWORD); }
+      password = password.toUpperCase();
+    }
+    const d = await api('/api/retrieve', { code, password });
     history.replaceState(null, '', location.pathname);
     showResult(d);
   } catch (err) {
     if (err.password) {
+      if (err.sixCharacters) sixFor = code;
       const first = $('#pwbox').hidden;
       $('#pwbox').hidden = false;
-      error.textContent = first ? 'This share is protected. Enter the password.' : 'That is not the correct password.';
+      error.textContent = first ? 'This share is protected. Enter the password.'
+        : err.message === BAD_PASSWORD ? BAD_PASSWORD : 'That is not the correct password.';
       $('#pw').focus();
     } else error.textContent = err.message;
   }

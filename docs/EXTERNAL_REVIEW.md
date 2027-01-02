@@ -54,6 +54,8 @@ Test names are files in `test/` without `.test.js`. "Tests" are the project's ow
 - **Tests:** `api` (guessing is rate limited), `reliability` (IPv6 /64), `protections` (forwarded addresses)
 - **Uncertain:** guessing has no ceiling across networks and none per IPv6 /48 (creation and storage have one). nginx counts each IPv6 address separately. With 1,000 live shares one guess hits about 1 in 800 billion, so the odds depend on how many requests the host can take.
 - **Verify independently:** estimate the request rate the real host and edge can sustain and recompute; look for any answer or timing that tells a live code from a dead one.
+- **Cross-network guessing, looked at on 2 January 2027 (not changed):** 2,000 wrong codes sent from 2,000 /64 blocks of one /48 all got 404 and none got 429, so one IPv6 customer is not held back by the per-network limit. The six-character password rule does not change this. With 1,000 live shares all year, the chance of finding any one share is about 0.6% at 167 guesses a second, 4% at 1,000 and 32% at 10,000; password shares still need the password.
+- **Options:** (a) a failed-open ceiling per /48, as creation has: small, but does nothing against many unrelated networks. (b) An alert on the total rate of failed opens: no effect on honest users, needs someone to act. (c) A hard ceiling for all networks together: an attacker could use it to stop everyone opening shares. Suggested: (a) with (b), as a separate change.
 
 ### 3. Uploads and downloads
 - **Examine:** what is accepted, how it is stored, and what a recipient's browser does with it.
@@ -96,12 +98,14 @@ Test names are files in `test/` without `.test.js`. "Tests" are the project's ow
 - **Verify independently:** forged and repeated `X-Forwarded-For` through the real proxy chain; IPv6 rotation.
 
 ### 8. Passwords and expiry
-- **Examine:** strength against guessing, and whether an expired share can still be read.
-- **Protection:** scrypt with a random salt, constant-time comparison; 20 wrong tries per share in 15 minutes; expiry checked on every read and swept each minute.
-- **Files:** `server.js` (`hashPw`, `/api/retrieve`, `sweep`)
-- **Tests:** `api`, `regress` (per-share limit, replayed passwords), `reliability` (failed cleanup)
-- **Uncertain:** no minimum length, and only the first 100 characters count. At 20 tries per 15 minutes, all 10,000 four-digit PINs can be tried in about 5 days by someone who has the code, inside a 7-day share. The same limit lets them lock the recipient out. The server clock is trusted.
-- **Verify independently:** decide whether short passwords are acceptable; test clock jumps on the real host.
+- **Examine:** strength against guessing, compatibility with older shares, and whether an expired share can still be read.
+- **Protection:** a new password is exactly 6 ASCII letters or digits, held as upper case; the server checks this itself, before upper-casing. scrypt with a random salt, constant-time comparison; 20 wrong or badly formed tries per share in 15 minutes, counted across all networks; expiry checked on every read and swept each minute.
+- **Older shares:** listed in no `pwrule` row, so their password is compared exactly as typed (first 100 characters). They keep whatever strength they had until they expire, at most 7 days.
+- **Files:** `server.js` (`PASSWORD`, `hashPw`, `/api/retrieve`, `sweep`), `public/app.js` (same pattern)
+- **Tests:** `password`, `api`, `regress` (per-share limit, replayed passwords), `reliability` (failed cleanup)
+- **Uncertain:** 6 characters give at most about 2.18 billion values (31 bits), and longer passwords are no longer possible. Random ones are safe against the per-share limit (about 13,000 tries in 7 days); ones people choose, such as `123456`, are not. A stolen database can be searched offline. The lock lets someone with the code keep the recipient out. The server clock is trusted.
+- **Rollback:** the version before can read the database, but compares these passwords as typed, so a recipient must type capitals. It accepts any password for the shares it creates.
+- **Verify independently:** decide whether the fixed length is acceptable; test clock jumps on the real host.
 
 ### 9. Open-once and revocation
 - **Examine:** whether any order of requests, crashes and restores serves an ended share.

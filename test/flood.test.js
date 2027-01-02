@@ -78,6 +78,6 @@ test('a body made of very many parts is refused before it is parsed',async t=>{c
 test('brackets, commas and quotes inside text are not counted as parts',async t=>{const{api}=await start(t);
   const awkward=['[{,"'.repeat(5000),'\\'.repeat(999),'\\"[,'.repeat(3000),'é]",{'.repeat(3000),'ends with a backslash \\'];
   const items=Array.from({length:30},(_,i)=>({kind:'text',text:awkward[i%awkward.length],as:'code'}));
-  const made=await api('shares',{items,minutes:60,once:false,maxViews:5,password:'[,{"'.repeat(20),key:'a'.repeat(32)});
+  const made=await api('shares',{items,minutes:60,once:false,maxViews:5,note:'[,{"'.repeat(20),key:'a'.repeat(32)});
   assert.equal(made.status,201);
-  assert.deepEqual((await api('retrieve',{code:made.code,password:'[,{"'.repeat(20)})).items,items)});
+  assert.deepEqual((await api('retrieve',{code:made.code})).items,items)});

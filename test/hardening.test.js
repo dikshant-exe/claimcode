@@ -54,11 +54,11 @@ test('health and readiness: ready needs a writable database and free disk',async
 
 test('a failed request logs its id and route, never what was sent',async t=>{const lines=[];t.mock.method(console,'error',l=>lines.push(String(l)));
   const db=tmp(),a=await start(t,{db});const lock=new DatabaseSync(db);lock.exec('BEGIN EXCLUSIVE');
-  const r=await a.api('shares',{items:[{kind:'text',text:'SECRET-CONTENT'}],password:'SECRET-PASSWORD'});lock.exec('ROLLBACK');lock.close();
+  const r=await a.api('shares',{items:[{kind:'text',text:'SECRET-CONTENT'}],password:'SECRT9'});lock.exec('ROLLBACK');lock.close();
   assert.equal(r.status,500);await new Promise(x=>setTimeout(x,20));
   const logged=lines.map(l=>JSON.parse(l));
   assert.ok(logged.some(l=>l.event==='request_failed'&&l.id===r.id&&l.route==='/api/shares'&&l.status===500));
-  assert.doesNotMatch(lines.join(),/SECRET|1\.1\.1\.1/)});
+  assert.doesNotMatch(lines.join(),/SECRET|SECRT9|1\.1\.1\.1/)});
 
 test('a full disk or database is reported as a full server and leaves nothing behind',async t=>{const real=DatabaseSync.prototype.prepare;
   t.mock.method(DatabaseSync.prototype,'prepare',function(sql){if(sql.startsWith('INSERT INTO shares'))throw Object.assign(Error('database or disk is full'),{errcode:13});return real.call(this,sql)});

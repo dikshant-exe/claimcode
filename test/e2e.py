@@ -119,7 +119,7 @@ with sync_playwright() as p:
     # Settings
     before = a.inner_text('#expiryHint'); a.check('input[value="10080"]'); assert a.inner_text('#expiryHint') != before
     a.check('input[value="1440"]')
-    a.fill('#newpw', 'pw1'); a.click('[data-reveal=newpw]'); expect(a.locator('#newpw')).to_have_attribute('type', 'text'); a.click('[data-reveal=newpw]')
+    a.fill('#newpw', 'pw1ab!'); a.click('[data-reveal=newpw]'); expect(a.locator('#newpw')).to_have_attribute('type', 'text'); a.click('[data-reveal=newpw]')
     NOTE = 'hello <img src=x onerror=window.pwned=1>\nsee https://example.com/a. and javascript:alert(1)'
     a.locator('#items textarea').first.fill(NOTE)
     a.click('#addText'); a.locator('#items textarea').nth(1).fill('second note')
@@ -141,6 +141,11 @@ with sync_playwright() as p:
     a.click('#preview'); expect(a.locator('#previewList article')).to_have_count(7); axe(a, 'preview'); a.keyboard.press('Escape')
     extra.get_by_role('button', name='Remove').click()
     a.fill('#label', 'Office handover'); axe(a, 'composer'); fits(a, 'composer')
+
+    # Create: a badly formed password is refused before anything is sent, then a lower-case one is accepted
+    for bad in ('pw1', 'pw1abcd', 'pw1ab!', 'pw1 ab'):
+        a.fill('#newpw', bad); a.click('#make'); expect(a.locator('#sendError')).to_contain_text('exactly 6 letters'); expect(a.locator('#ticket output')).to_be_hidden()
+    a.fill('#newpw', 'pw1abc')
 
     # Create: ticket, QR, copy, new share
     a.focus('#label'); a.keyboard.press('Control+Enter'); expect(a.locator('#ticket output')).to_be_visible()
@@ -168,8 +173,9 @@ with sync_playwright() as p:
     r.fill('#code', 'abc'); r.press('#code', 'Enter'); expect(r.locator('#getError')).to_contain_text('10 letters')
     r.fill('#code', f'{U}/#{code.lower()}'); expect(r.locator('#code')).to_have_value(code)
     r.press('#code', 'Enter'); expect(r.locator('#pwbox')).to_be_visible(); expect(r.locator('#getError')).to_contain_text('protected')
-    receive(r, code, 'bad'); expect(r.locator('#getError')).to_contain_text('not the correct password'); axe(r, 'password error')
-    receive(r, code, 'pw1'); expect(r.locator('.got')).to_have_count(6); assert '#' not in r.url
+    receive(r, code, 'bad'); expect(r.locator('#getError')).to_contain_text('exactly 6 letters'); axe(r, 'password form error')
+    receive(r, code, 'wrong1'); expect(r.locator('#getError')).to_contain_text('not the correct password'); axe(r, 'password error')
+    receive(r, code, 'pW1aBc'); expect(r.locator('.got')).to_have_count(6); assert '#' not in r.url
     expect(r.locator('.got pre').first).to_contain_text('<img src=x'); assert r.evaluate('window.pwned') is None
     expect(r.locator('.got pre a')).to_have_count(1); expect(r.locator('.got pre a')).to_have_attribute('href', 'https://example.com/a')
     assert r.eval_on_selector('.preview img', 'i => i.naturalWidth') == 40

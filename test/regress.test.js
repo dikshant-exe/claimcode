@@ -9,8 +9,8 @@ test('page loads with a query string',async t=>{const api=await start(t);assert.
 test('null body is a 400, not a crash',async t=>{const api=await start(t);assert.equal((await api('retrieve',null)).status,400)});
 test('spoofing characters and leading dots leave filenames',async t=>{const api=await start(t);const c=await api('shares',{items:[{kind:'file',name:'..\u202Egpj.exe',data:''}]});assert.equal((await api('retrieve',c)).items[0].name,'_gpj.exe')});
 test('total storage is capped',async t=>{const api=await start(t,{quota:100});assert.equal((await api('shares',{items:[{kind:'text',text:'a'.repeat(200)}]})).status,507)});
-test('password guessing is limited per share across addresses',async t=>{const api=await start(t,{trustProxy:true});const c=await api('shares',{items,password:'right'});let r;
-  for(let i=0;i<21;i++)r=await api('retrieve',{code:c.code,password:'no'},{'x-forwarded-for':'10.0.0.'+i});assert.equal(r.status,429)});
+test('password guessing is limited per share across addresses',async t=>{const api=await start(t,{trustProxy:true});const c=await api('shares',{items,password:'right1'});let r;
+  for(let i=0;i<21;i++)r=await api('retrieve',{code:c.code,password:'wrong1'},{'x-forwarded-for':'10.0.0.'+i});assert.equal(r.status,429)});
 test('over 10 MB of files is refused',async t=>{const api=await start(t);assert.equal((await api('shares',{items:[{kind:'file',name:'b',data:Buffer.alloc(10e6+3).toString('base64')}]})).status,413)});
 test('wrong-typed fields are not server errors',async t=>{const api=await start(t),bad={toString:1};
   assert.equal((await api('retrieve',{code:bad})).status,404);assert.equal((await api('revoke',{code:'a',owner:bad})).status,404);
@@ -21,8 +21,8 @@ test('a failed save is rolled back and the next save works',async t=>{const{Data
   t.mock.method(DatabaseSync.prototype,'prepare',function(sql){if(fail&&sql.startsWith('INSERT')){fail=false;throw Error('disk full')}return real.call(this,sql)});
   t.mock.method(console,'error',()=>{});const api=await start(t);
   assert.equal((await api('shares',{items})).status,500);assert.equal((await api('shares',{items})).status,201)});
-test('correct passwords cannot be replayed to keep the server hashing',async t=>{const api=await start(t);const c=await api('shares',{items,password:'right'});const seen=[];
-  for(let i=0;i<31;i++)seen.push((await api('retrieve',{code:c.code,password:'right'})).status);
+test('correct passwords cannot be replayed to keep the server hashing',async t=>{const api=await start(t);const c=await api('shares',{items,password:'right1'});const seen=[];
+  for(let i=0;i<31;i++)seen.push((await api('retrieve',{code:c.code,password:'right1'})).status);
   assert.deepEqual([seen[29],seen[30]],[200,429])});
 test('a password or open-once flag of the wrong type is refused, never silently dropped',async t=>{const api=await start(t);
   assert.equal((await api('shares',{items,password:1234})).status,400);assert.equal((await api('shares',{items,once:'yes'})).status,400)});

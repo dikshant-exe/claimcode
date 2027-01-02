@@ -9,6 +9,10 @@ const TYPES=['text','number','phone','email','url','code'];
 const norm=c=>str(c).toUpperCase().replace(/[^A-Z0-9]/g,'');
 const code=()=>Array.from({length:10},()=>A[crypto.randomInt(A.length)]).join('');
 const hashPw=(p,s)=>crypto.scryptSync(p,s,32);
+// New share passwords: exactly six ASCII letters or digits, held as upper case. public/app.js has the same pattern.
+// It is tested before upper-casing, because toUpperCase turns some other characters (such as the long s) into A to Z.
+const PASSWORD=/^[A-Za-z0-9]{6}$/;
+const BAD_PASSWORD='A password must be exactly 6 letters (A–Z) or numbers (0–9).';
 // With a data key, a copy of the database is useless without that key: lookups are keyed hashes and content is AES-256-GCM.
 // This is encryption at rest, not end to end: the running server still sees what it is sent.
 const parseKey=v=>{if(!v)return null;const k=/^[0-9a-f]{64}$/i.test(v)?Buffer.from(v,'hex'):Buffer.from(v,'base64');
@@ -64,6 +68,9 @@ function buildApp({db:file=':memory:',now=Date.now,trustProxy=false,quota=500e6,
   // Optional open limits sit in their own table so an older version can still read the shares table.
   db.exec('CREATE TABLE IF NOT EXISTS views(id TEXT PRIMARY KEY,remaining INTEGER)');
   db.exec('CREATE TABLE IF NOT EXISTS limits(k TEXT PRIMARY KEY,n INTEGER,until INTEGER)');
+  // Shares whose password follows the six-character rule. A share that is not listed was made before the rule,
+  // and its password is compared exactly as typed.
+  db.exec('CREATE TABLE IF NOT EXISTS pwrule(id TEXT PRIMARY KEY)');
   // Applied before the first request, so a restored database cannot serve what was revoked or used up since.
   const journal=file===':memory:'?null:ledgerPath||file+'.ledger';
   ledger.tables(db);
@@ -106,7 +113,7 @@ function buildApp({db:file=':memory:',now=Date.now,trustProxy=false,quota=500e6,
   /** Says once when the service stops being able to take shares, and once when it can again. */
   const watch=()=>{try{const why=unready();if(!why!==wasReady){wasReady=!why;log(why?'error':'info',why?'not_ready':'ready_again',why?{reason:why}:{})}}catch(e){failed(e)}};
   const ROUTES=['/api/shares','/api/retrieve','/api/revoke','/api/status'];
-  const sweep=()=>{try{if(db.prepare('DELETE FROM shares WHERE expires<=?').run(now()).changes)db.exec('DELETE FROM views WHERE id NOT IN (SELECT id FROM shares);DELETE FROM held WHERE id NOT IN (SELECT id FROM shares)')}catch(e){failed(e)}
+  const sweep=()=>{try{if(db.prepare('DELETE FROM shares WHERE expires<=?').run(now()).changes)db.exec('DELETE FROM views WHERE id NOT IN (SELECT id FROM shares);DELETE FROM pwrule WHERE id NOT IN (SELECT id FROM shares);DELETE FROM held WHERE id NOT IN (SELECT id FROM shares)')}catch(e){failed(e)}
     try{db.prepare('DELETE FROM limits WHERE until<?').run(now())}catch(e){failed(e)}};
   // Rewriting the ledger is left to the timer, and only once it has doubled, so requests never wait on it.
   let compacted=0;
@@ -175,6 +182,7 @@ function buildApp({db:file=':memory:',now=Date.now,trustProxy=false,quota=500e6,
       if(ip.endsWith('::/64')&&bump('C'+ip.split(':').slice(0,3).join(':'),600000)>100)return send(res,429,{error:'Too many shares. Try again later.'});
       // A wrong type must not silently create a share with less protection than was asked for.
       if((b.password!=null&&typeof b.password!=='string')||(b.once!=null&&typeof b.once!=='boolean'))return send(res,400,{error:'Invalid request.'});
+      if(b.password&&!PASSWORD.test(b.password))return send(res,400,{error:BAD_PASSWORD});
       const items=b.items;let size=0;
       if(!Array.isArray(items)||!items.length||items.length>30)return send(res,400,{error:'Add 1 to 30 items.'});
       if(items.some(i=>i?.kind==='text'&&str(i.text).length>200000))return send(res,413,{error:'Each text item is limited to 200,000 characters.'});
@@ -184,7 +192,7 @@ function buildApp({db:file=':memory:',now=Date.now,trustProxy=false,quota=500e6,
       if(size>MAXFILES)return send(res,413,{error:'Files are limited to 10 MB in total.'});
       const json=JSON.stringify(clean);
       const mins=[10,60,1440,10080].includes(b.minutes)?b.minutes:1440;
-      const pw=typeof b.password==='string'&&b.password?b.password.slice(0,100):null,salt=pw?crypto.randomBytes(16):null;
+      const pw=b.password?b.password.toUpperCase():null,salt=pw?crypto.randomBytes(16):null;
       const views=b.maxViews===undefined||b.maxViews===null?0:b.maxViews;
       if(views!==0&&!(Number.isInteger(views)&&views>=1&&views<=100))return send(res,400,{error:'The open limit must be from 1 to 100.'});
       // Stop taking shares while there is still room: revoking, opening once and cleaning up all need to write.
@@ -202,7 +210,8 @@ function buildApp({db:file=':memory:',now=Date.now,trustProxy=false,quota=500e6,
         // A tenth of the store for one network, in bytes and in number; four tenths for one IPv6 /48.
         else if(own.n+bytes>perAddr||own.c>=perAddrShares||wide.n+bytes>4*perAddr||wide.c>=4*perAddrShares)full=[429,'You have too much stored. Revoke a share or wait for one to expire.'];
         else{db.prepare('INSERT INTO shares VALUES(?,?,?,?,?,?,?,?)').run(id,stored,expires,salt,hash,b.once?1:0,sha(owner),src);
-          if(views&&!b.once)db.prepare('INSERT INTO views VALUES(?,?)').run(id,views)}
+          if(views&&!b.once)db.prepare('INSERT INTO views VALUES(?,?)').run(id,views);
+          if(pw)db.prepare('INSERT INTO pwrule VALUES(?)').run(id)}
         db.exec('COMMIT');
       }catch(e){try{db.exec('ROLLBACK')}catch{/* SQLite already rolled back; keep the first error */}throw e}
       if(full)return send(res,full[0],{error:full[1]});
@@ -219,7 +228,11 @@ function buildApp({db:file=':memory:',now=Date.now,trustProxy=false,quota=500e6,
       if(r.pw&&used_('p'+id)>=20)return send(res,429,{error:'Too many password attempts. Try again in 15 minutes.'});
       // Failed guesses are limited above. Right ones also cost a slow hash, so every attempt is limited.
       if(r.pw&&b.password&&bump('h'+ip,60000)>30)return send(res,429,{error:'Too many requests. Wait a minute.'});
-      if(r.pw&&!(typeof b.password==='string'&&crypto.timingSafeEqual(hashPw(b.password.slice(0,100),r.salt),r.pw))){if(b.password){bump('r'+ip,60000);bump('p'+id,900000)}return send(res,401,{error:'Enter the correct password.',password:true})}
+      const ruled=!!(r.pw&&db.prepare('SELECT 1 FROM pwrule WHERE id=?').get(id));
+      // What to hash: for a listed share only a well-formed password, in upper case; otherwise the text as it was sent.
+      const typed=typeof b.password!=='string'?null:!ruled?b.password.slice(0,100):PASSWORD.test(b.password)?b.password.toUpperCase():null;
+      // A badly formed password counts against the same limits as a wrong one.
+      if(r.pw&&!(typed!==null&&crypto.timingSafeEqual(hashPw(typed,r.salt),r.pw))){if(b.password){bump('r'+ip,60000);bump('p'+id,900000)}return send(res,401,{error:ruled&&b.password&&typed===null?BAD_PASSWORD:'Enter the correct password.',password:true,...(ruled?{sixCharacters:true}:{})})}
       // A receiver who has already left must not use up a one-time share or hold a download slot.
       if(res.destroyed)return;
       const mine=fetching.get(ip)||0;
