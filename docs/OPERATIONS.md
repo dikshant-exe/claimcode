@@ -13,16 +13,21 @@ One JSON object per line in `journalctl -u claimcode` (startup warnings are plai
 
 | `event` | Meaning |
 |---|---|
-| `stats` | every 5 minutes: requests, ok, refused, limited (429), busy (503), full (507), failed (5xx), aborted, cleanup_failures, slowest_ms, shares, stored_bytes, free_disk_bytes, alerts. `level` is `warn` when `alerts` is not empty |
+| `stats` | every 5 minutes: requests, ok, refused, limited (429), busy (503), full (507), failed (5xx), aborted, cleanup_failures, slowest_ms, failed_codes, failed_passwords, puzzles_sent, puzzles_solved, shares, stored_bytes, free_disk_bytes, alerts. `level` is `warn` when `alerts` is not empty |
 | `request_failed`, `request_error` | a 5xx, with the id the client got in `X-Request-ID` |
 | `cleanup_failed` | expired data could not be deleted; retried every minute and on each request |
 | `disk_full` | a write failed for lack of space |
 | `restore_hold` | shares were held at start because the ledger could not cover the database |
+| `guessing_surge` | (`error`) 300 or more wrong codes or passwords within a minute, from everyone together; written at once, at most every 10 minutes |
+| `guessing_from_one_block` | (`warn`) 100 wrong ones in ten minutes from one IPv4 /24 or IPv6 /48; the block is not named |
+| `guard_failed` | the guessing counters could not be read or written; shares still open, and the per-network limits still apply |
 
 Alerts, in the five-minute `stats` line (level `warn`):
 
 | Alert | Meaning | Do |
 |---|---|---|
+| `failed_opens_unusual` | at least 50 wrong codes or passwords in five minutes, and five times the usual | see below |
+| `guessing_surge` | a puzzle is being asked of everyone | see below |
 | `not_ready` | new shares cannot be taken | read the `not_ready` line: it names the database, the ledger or the disk |
 | `storage_above_80_percent` | near the share count or size cap | wait for expiry, or look for one network filling it |
 | `disk_low` | under `MIN_FREE_MB` free | free space or grow the disk |
@@ -39,6 +44,15 @@ New shares are refused (507) when less than `MIN_FREE_MB` (default 100) would be
 
 ## Jobs and retention
 One background task: every minute (and before each POST) delete expired shares and counters. Deleting twice is harmless, and it only touches rows past their expiry. Expired shares are never served, even if deletion fails. Shares live 10 minutes to 7 days; counters at most 15 minutes. Deleted content is overwritten (`secure_delete`) and space returned. No archive is kept.
+
+## Guessing alerts
+After 100 wrong codes or passwords in ten minutes from one IPv4 /24 or IPv6 /48, or 300 in a minute from everyone, the server asks the page to solve a small puzzle before it looks at a code. Nobody is blocked by this; the limits per network stay as they were. The counts are in `failed_codes`, `failed_passwords`, `puzzles_sent` and `puzzles_solved`.
+1. Find the source in the proxy's access log (the app records no addresses): many `POST /api/retrieve` answered 404, 401 or 429.
+2. If it is one range, block or challenge it at the firewall or edge.
+3. If it is spread out, put an edge service in front. The puzzle slows a simple script; it does not stop a determined attacker.
+4. If users report "Many wrong codes have been tried" and reloading does not help (a script, or an old browser tab), `GUESS_CHALLENGE=0` and a restart switch the puzzle off. Counting and alerts continue.
+
+These lines reach no one by themselves: alert on `"event":"guessing_` and on `failed_opens_unusual` in whatever reads your journal.
 
 ## Incidents
 - **Abusive share:** `node scripts/admin.js remove <code or link>` with the service's `DB_PATH` and keys. It is recorded even if the database does not have the share.

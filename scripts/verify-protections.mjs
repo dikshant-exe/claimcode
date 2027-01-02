@@ -12,7 +12,15 @@ const CASES=[
  ['password lock after 20 wrong tries',"used_('p'+id)>=20","used_('p'+id)>=1e9"],
  ['limit on password hashing',"bump('h'+ip,60000)>30","bump('h'+ip,60000)>1e9"],
  ['password comparison',"crypto.timingSafeEqual(hashPw(typed,r.salt),r.pw))","true)"],
- ['new passwords are six letters or digits',"if(b.password&&!PASSWORD.test(b.password))","if(false)"],
+ ['new passwords are six letters or digits',"if(b.password&&!NEW_PASSWORD.test(b.password))","if(false)"],
+ ['new passwords need a letter and a digit',"NEW_PASSWORD=/^(?=.*[A-Za-z])(?=.*[0-9])","NEW_PASSWORD=/^"],
+ ['puzzle asked for after many failures',"if(need&&!guard.accept(b.proof,c,need))","if(false)"],
+ ['failed codes counted across networks',"guard.failed(wide,'code');",""],
+ ['puzzle signature',"if(got.length!==want.length||!crypto.timingSafeEqual(got,want))return false;","","guard.js"],
+ ['puzzle tied to its code',"update(head+'.'+c)","update(head)","guard.js"],
+ ['puzzle expiry',"!(Number(expires)>=now())||","","guard.js"],
+ ['puzzle needs real work',"if(zeroBits(crypto.createHash('sha256').update(token+':'+solution).digest())<Number(level))return false;","","guard.js"],
+ ['puzzle used once',"if(quietly(()=>bump('u'+nonce,TTL+1000),1)>1)return false;","","guard.js"],
  ['password form tested before upper-casing',"PASSWORD.test(b.password)?b.password.toUpperCase():null","b.password.toUpperCase()"],
  ['passwords from before the rule compared as typed',"!ruled?b.password.slice(0,100):","!ruled?b.password.toUpperCase():"],
  ['creation rate limit',"bump('c'+ip,600000)>20","bump('c'+ip,600000)>1e9"],
@@ -66,10 +74,10 @@ const CASES=[
  ['idle download timeout',"res.setTimeout(60000,()=>res.destroy());",""],
 ];
 const names=fs.readdirSync(path.join(root,'test')).filter(f=>f.endsWith('.test.js')).map(f=>'test/'+f);
-const one=([what,from,to])=>new Promise(done=>{
+const one=([what,from,to,target=S])=>new Promise(done=>{
   const dir=fs.mkdtempSync(path.join(os.tmpdir(),'sweep-'));
   for(const e of fs.readdirSync(root))if(!['.git','node_modules'].includes(e))fs.cpSync(path.join(root,e),path.join(dir,e),{recursive:true});
-  const file=path.join(dir,S),source=fs.readFileSync(file,'utf8');
+  const file=path.join(dir,target),source=fs.readFileSync(file,'utf8');
   if(source.split(from).length!==2){fs.rmSync(dir,{recursive:true,force:true});return done({what,state:'BAD EDIT',failed:[]})}
   fs.writeFileSync(file,source.replace(from,()=>to));
   const p=spawn(process.execPath,['--test','--test-reporter=tap','--test-timeout=60000',...names],{cwd:dir,detached:true});

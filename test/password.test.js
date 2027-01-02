@@ -6,7 +6,8 @@ async function start(t,o){const s=createApp(o);await new Promise(r=>s.listen(0,r
   return async(p,b,ip)=>{const r=await fetch(`http://127.0.0.1:${s.address().port}/api/${p}`,{method:'POST',headers:{'Content-Type':'application/json',...(ip?{'x-forwarded-for':ip}:{})},body:JSON.stringify(b)});return{status:r.status,...await r.json()}}}
 const tmp=()=>path.join(fs.mkdtempSync(path.join(os.tmpdir(),'cc-pw-')),'db');
 const items=[{kind:'text',text:'x'}];
-const RULE='A password must be exactly 6 letters (A–Z) or numbers (0–9).';
+const RULE='A password must be exactly 6 characters, using both letters (A–Z) and numbers (0–9).';
+const TYPED='This password is exactly 6 letters or numbers.';
 
 test('a lower-case password is held as upper case and opens in either case',async t=>{const db=tmp(),api=await start(t,{db});
   const c=await api('shares',{items,password:'ab12cd'});assert.equal(c.status,201);
@@ -14,10 +15,10 @@ test('a lower-case password is held as upper case and opens in either case',asyn
   assert.deepEqual(Buffer.from(row.pw),crypto.scryptSync('AB12CD',row.salt,32));
   for(const password of['ab12cd','AB12CD','aB12Cd'])assert.equal((await api('retrieve',{code:c.code,password})).status,200,password)});
 
-test('mixed letters and digits, all letters and all digits are accepted',async t=>{const api=await start(t);
-  for(const password of['A1B2C3','ZZZZZZ','000000','9z8y7x'])assert.equal((await api('shares',{items,password})).status,201,password)});
+test('any mix with at least one letter and one digit is accepted, wherever they sit',async t=>{const api=await start(t);
+  for(const password of['A1B2C3','AAAAA1','1AAAAA','99999z','z99999','9z8y7x'])assert.equal((await api('shares',{items,password})).status,201,password)});
 
-const bad={'too short':['a','abc12','12345'],'too long':['abc1234','ABCDEFG','a'.repeat(100),'AB12CD'+'x'.repeat(200)],
+const bad={'six digits':['123456','000000'],'six letters':['abcdef','ABCDEF','PaSsWd'],'too short':['a','abc12','12345'],'too long':['abc1234','ABCDEFG','a'.repeat(100),'AB12CD'+'x'.repeat(200)],
   'symbols':['abc12!','abc-12','______','ab.12c'],'spaces':['ab 12c',' abc12','abc12 ','      ','abc123 ',' abc123','abc123\n','abc12\t'],
   // Several of these become A to Z, or look like them, once upper-cased or normalised.
   'Unicode':['abc12é','ａｂｃ１２３','ABC１２3','abc12ſ','abc12ı','abcd\uFB01','abc1ß','АВС123','abc12\u212A','abc123\u200B','١٢٣٤٥٦','abc1😀']};
@@ -30,19 +31,25 @@ test('no password or an empty one still makes an open share',async t=>{const api
   for(const password of[undefined,null,'']){const c=await api('shares',{items,password});assert.equal(c.status,201);assert.equal((await api('retrieve',{code:c.code})).status,200)}});
 
 test('a character that only upper-cases into the password does not open the share',async t=>{const api=await start(t);
-  const c=await api('shares',{items,password:'SSIKSS'});
-  for(const password of['ſSIKSS','SSıKSS','SSI\u212ASS','ßIKSS','SSIKSS ']){const r=await api('retrieve',{code:c.code,password});assert.equal(r.status,401,password);assert.equal(r.error,RULE)}
-  assert.equal((await api('retrieve',{code:c.code,password:'ssikss'})).status,200)});
+  const c=await api('shares',{items,password:'SSIK5S'});
+  for(const password of['ſSIK5S','SSıK5S','SSI\u212A5S','ßIK5S','SSIK5S ']){const r=await api('retrieve',{code:c.code,password});assert.equal(r.status,401,password);assert.equal(r.error,TYPED)}
+  assert.equal((await api('retrieve',{code:c.code,password:'ssik5s'})).status,200)});
 
 test('the server says a share takes six characters, and only for such a share',async t=>{const api=await start(t);
   const c=await api('shares',{items,password:'abc123'});
   for(const password of[undefined,'wrong1']){const r=await api('retrieve',{code:c.code,password});assert.equal(r.status,401);assert.equal(r.sixCharacters,true);assert.equal(r.error,'Enter the correct password.')}
-  assert.equal((await api('retrieve',{code:c.code,password:'short'})).error,RULE)});
+  assert.equal((await api('retrieve',{code:c.code,password:'short'})).error,TYPED)});
 
 test('badly formed passwords count against the same limits as wrong ones',async t=>{const api=await start(t,{trustProxy:true});
   const c=await api('shares',{items,password:'abc123'});
   for(let i=0;i<20;i++)assert.equal((await api('retrieve',{code:c.code,password:'!'},'10.0.0.'+i)).status,401);
   assert.equal((await api('retrieve',{code:c.code,password:'abc123'},'10.0.1.1')).status,429)});
+
+test('a six-digit or six-letter password set before both were required still opens its share',async t=>{
+  for(const password of['000000','ABCDEF']){const db=tmp(),api=await start(t,{db});const c=await api('shares',{items,password:'abc123'});
+    // As the server stored it then: upper case, with the share listed in pwrule.
+    const d=new DatabaseSync(db),salt=crypto.randomBytes(16);d.prepare('UPDATE shares SET salt=?,pw=?').run(salt,crypto.scryptSync(password,salt,32));d.close();
+    assert.equal((await api('retrieve',{code:c.code,password:password.toLowerCase()})).status,200,password)}});
 
 // What the server stored before the rule: the password as typed, cut to 100 characters, with nothing in pwrule.
 function asBefore(db,password){const d=new DatabaseSync(db),salt=crypto.randomBytes(16);
@@ -70,4 +77,4 @@ test('the rule is forgotten once its share has expired',async t=>{const db=tmp()
 
 test('the page checks the same pattern and message as the server',()=>{
   const read=f=>fs.readFileSync(path.join(__dirname,'..',f),'utf8'),pick=(s,name)=>new RegExp(`const ${name} ?= ?(.*);`).exec(s)?.[1];
-  for(const name of['PASSWORD','BAD_PASSWORD'])assert.equal(pick(read('public/app.js'),name),pick(read('server.js'),name),name)});
+  for(const name of['NEW_PASSWORD','PASSWORD','BAD_PASSWORD','BAD_TYPED'])assert.equal(pick(read('public/app.js'),name),pick(read('server.js'),name),name)});

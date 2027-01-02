@@ -1,6 +1,7 @@
 const http=require('node:http'),fs=require('node:fs'),path=require('node:path'),crypto=require('node:crypto'),net=require('node:net'),zlib=require('node:zlib');
 const {DatabaseSync}=require('node:sqlite');
 const ledger=require('./ledger');
+const{createGuard,wideNet}=require('./guard');
 const A='23456789ABCDEFGHJKMNPQRSTUVWXYZ';
 const LIMIT=14e6, MAXFILES=10e6;
 const sha=s=>crypto.createHash('sha256').update(s).digest('hex');
@@ -9,10 +10,14 @@ const TYPES=['text','number','phone','email','url','code'];
 const norm=c=>str(c).toUpperCase().replace(/[^A-Z0-9]/g,'');
 const code=()=>Array.from({length:10},()=>A[crypto.randomInt(A.length)]).join('');
 const hashPw=(p,s)=>crypto.scryptSync(p,s,32);
-// New share passwords: exactly six ASCII letters or digits, held as upper case. public/app.js has the same pattern.
-// It is tested before upper-casing, because toUpperCase turns some other characters (such as the long s) into A to Z.
+// New share passwords: exactly six ASCII letters and digits with at least one of each, held as upper case.
+// A share in pwrule may be all letters or all digits: some were made before both were required.
+// public/app.js has the same patterns. They are tested before upper-casing, because toUpperCase turns some other
+// characters (such as the long s) into A to Z.
+const NEW_PASSWORD=/^(?=.*[A-Za-z])(?=.*[0-9])[A-Za-z0-9]{6}$/;
 const PASSWORD=/^[A-Za-z0-9]{6}$/;
-const BAD_PASSWORD='A password must be exactly 6 letters (A–Z) or numbers (0–9).';
+const BAD_PASSWORD='A password must be exactly 6 characters, using both letters (A–Z) and numbers (0–9).';
+const BAD_TYPED='This password is exactly 6 letters or numbers.';
 // With a data key, a copy of the database is useless without that key: lookups are keyed hashes and content is AES-256-GCM.
 // This is encryption at rest, not end to end: the running server still sees what it is sent.
 const parseKey=v=>{if(!v)return null;const k=/^[0-9a-f]{64}$/i.test(v)?Buffer.from(v,'hex'):Buffer.from(v,'base64');
@@ -50,7 +55,7 @@ function createApp(options={}){
   server.on('close',()=>running?.close());
   return server;
 }
-function buildApp({db:file=':memory:',now=Date.now,trustProxy=false,quota=500e6,perAddr=50e6,maxShares=1000,publicUrl='',dataKey='',maxUploads=4,maxInflight=40e6,maxDownloads=8,addrDownloads=4,uploadMs=30000,previousDataKeys='',downloadMs=600000,minFree=100e6,statsMs=0,ledger:ledgerPath='',sweepMs=60000,downloadBudget=2e9,smallSlots=0,perAddrShares=100}={}){
+function buildApp({db:file=':memory:',now=Date.now,trustProxy=false,quota=500e6,perAddr=50e6,maxShares=1000,publicUrl='',dataKey='',maxUploads=4,maxInflight=40e6,maxDownloads=8,addrDownloads=4,uploadMs=30000,previousDataKeys='',downloadMs=600000,minFree=100e6,statsMs=0,ledger:ledgerPath='',sweepMs=60000,downloadBudget=2e9,smallSlots=0,perAddrShares=100,challenge=true,guard:tuning={}}={}){
   const key=parseKey(dataKey),ring=keyRing(dataKey,previousDataKeys),secure=/^https:/i.test(publicUrl||'');
   const db=new DatabaseSync(file);
   db.exec('PRAGMA busy_timeout=2000');
@@ -83,10 +88,11 @@ function buildApp({db:file=':memory:',now=Date.now,trustProxy=false,quota=500e6,
   const used_=k=>/** @type {any} */(db.prepare('SELECT n FROM limits WHERE k=? AND until>=?').get(tag('limit:',k),now()))?.n||0;
   // all(), not get(): get() hands back the row even when saving it then fails, and the attempt would go uncounted.
   const bump=(k,win,by=1)=>/** @type {any} */(db.prepare('INSERT INTO limits VALUES(?1,?4,?3) ON CONFLICT(k) DO UPDATE SET n=CASE WHEN until<?2 THEN ?4 ELSE n+?4 END,until=CASE WHEN until<?2 THEN ?3 ELSE until END RETURNING n').all(tag('limit:',k),now(),now()+win,by))[0].n;
+  const log=(level,event,fields)=>(level==='info'?console.log:console.error)(JSON.stringify({time:new Date(now()).toISOString(),level,event,...fields}));
+  const guard=createGuard({bump,used:used_,now,log,challenge,...tuning});
   let inflight=0,downloads=0,small=0;const uploading=new Map(),fetching=new Map();
   // Answers to recent creations, so a retry after a lost reply gets the same share. Memory only, never written to disk.
   const replies=new Map(),KEEP=600000;
-  const log=(level,event,fields)=>(level==='info'?console.log:console.error)(JSON.stringify({time:new Date(now()).toISOString(),level,event,...fields}));
   const fresh=()=>({requests:0,ok:0,refused:0,limited:0,busy:0,full:0,failed:0,aborted:0,cleanup_failures:0,slowest_ms:0});
   let counts=fresh();
   const failed=e=>{counts.cleanup_failures++;log('error','cleanup_failed',{error:e.message})};
@@ -96,7 +102,8 @@ function buildApp({db:file=':memory:',now=Date.now,trustProxy=false,quota=500e6,
     const r=/** @type {any} */(db.prepare('SELECT COUNT(*) shares, COALESCE(SUM(LENGTH(CAST(items AS BLOB))),0) bytes FROM shares').get()),free=freeBytes();
     const alerts=[...(r.bytes>=quota*.8||r.shares>=maxShares*.8?['storage_above_80_percent']:[]),...(free!==null&&free<minFree?['disk_low']:[]),...(counts.failed?['request_failures']:[]),...(counts.cleanup_failures?['cleanup_failures']:[]),...(held()?['shares_held']:[]),
       ...(unready()?['not_ready']:[]),...(counts.limited>100?['many_requests_limited']:[]),...(counts.busy>20?['server_busy']:[]),...(process.memoryUsage.rss()>800e6?['memory_high']:[])];
-    return{...counts,shares:r.shares,stored_bytes:r.bytes,free_disk_bytes:free,alerts};
+    const guessing=guard.take();
+    return{...counts,...guessing.counts,shares:r.shares,stored_bytes:r.bytes,free_disk_bytes:free,alerts:[...alerts,...guessing.alerts]};
   };
   const freeBytes=()=>{if(file===':memory:')return null;try{
     // The ledger may be on its own volume, and revoking needs room there too.
@@ -129,7 +136,7 @@ function buildApp({db:file=':memory:',now=Date.now,trustProxy=false,quota=500e6,
   // resets the connection, and they never learn why. Nothing is kept, and requestTimeout bounds the wait.
   const busy=(res,msg)=>{const answer=()=>{if(res.destroyed)return;res.setHeader('Retry-After','10');send(res,503,{error:msg})};
     if(res.req.complete)return answer();res.req.once('end',answer);res.req.resume()};
-  const files=Object.fromEntries([['index.html','text/html; charset=utf-8'],['app.js','text/javascript'],['theme.js','text/javascript'],['zip.js','text/javascript'],['detect.js','text/javascript'],['library.js','text/javascript'],['commands.js','text/javascript'],['vendor/qrcode.js','text/javascript'],['style.css','text/css'],['favicon.svg','image/svg+xml'],['sw.js','text/javascript'],['manifest.webmanifest','application/manifest+json'],['icon-192.png','image/png'],['icon-512.png','image/png'],['icon-maskable.png','image/png'],['og.png','image/png'],['about.html','text/html; charset=utf-8'],['privacy.html','text/html; charset=utf-8'],['terms.html','text/html; charset=utf-8'],['features.html','text/html; charset=utf-8'],['help.html','text/html; charset=utf-8'],['settings.html','text/html; charset=utf-8'],['offline.html','text/html; charset=utf-8'],['nav.js','text/javascript'],['settings.js','text/javascript'],['fonts/instrument.woff2','font/woff2'],['fonts/martian.woff2','font/woff2']].map(([f,t])=>['/'+(f==='index.html'?'':f.replace(/\.html$/,'')),[f,t]]));
+  const files=Object.fromEntries([['index.html','text/html; charset=utf-8'],['app.js','text/javascript'],['pow.js','text/javascript'],['theme.js','text/javascript'],['zip.js','text/javascript'],['detect.js','text/javascript'],['library.js','text/javascript'],['commands.js','text/javascript'],['vendor/qrcode.js','text/javascript'],['style.css','text/css'],['favicon.svg','image/svg+xml'],['sw.js','text/javascript'],['manifest.webmanifest','application/manifest+json'],['icon-192.png','image/png'],['icon-512.png','image/png'],['icon-maskable.png','image/png'],['og.png','image/png'],['about.html','text/html; charset=utf-8'],['privacy.html','text/html; charset=utf-8'],['terms.html','text/html; charset=utf-8'],['features.html','text/html; charset=utf-8'],['help.html','text/html; charset=utf-8'],['settings.html','text/html; charset=utf-8'],['offline.html','text/html; charset=utf-8'],['nav.js','text/javascript'],['settings.js','text/javascript'],['fonts/instrument.woff2','font/woff2'],['fonts/martian.woff2','font/woff2']].map(([f,t])=>['/'+(f==='index.html'?'':f.replace(/\.html$/,'')),[f,t]]));
   // Canonical address, social image and sitemap need the public origin, which only the operator knows.
   const origin=publicUrl&&new URL(publicUrl).origin;
   const robots='User-agent: *\nDisallow: /api/\n'+(origin?'Sitemap: '+origin+'/sitemap.xml\n':'');
@@ -182,7 +189,7 @@ function buildApp({db:file=':memory:',now=Date.now,trustProxy=false,quota=500e6,
       if(ip.endsWith('::/64')&&bump('C'+ip.split(':').slice(0,3).join(':'),600000)>100)return send(res,429,{error:'Too many shares. Try again later.'});
       // A wrong type must not silently create a share with less protection than was asked for.
       if((b.password!=null&&typeof b.password!=='string')||(b.once!=null&&typeof b.once!=='boolean'))return send(res,400,{error:'Invalid request.'});
-      if(b.password&&!PASSWORD.test(b.password))return send(res,400,{error:BAD_PASSWORD});
+      if(b.password&&!NEW_PASSWORD.test(b.password))return send(res,400,{error:BAD_PASSWORD});
       const items=b.items;let size=0;
       if(!Array.isArray(items)||!items.length||items.length>30)return send(res,400,{error:'Add 1 to 30 items.'});
       if(items.some(i=>i?.kind==='text'&&str(i.text).length>200000))return send(res,413,{error:'Each text item is limited to 200,000 characters.'});
@@ -221,10 +228,13 @@ function buildApp({db:file=':memory:',now=Date.now,trustProxy=false,quota=500e6,
     }
     if(req.url==='/api/retrieve'){
       if(used_('r'+ip)>=10)return send(res,429,{error:'Too many attempts. Wait a minute.'});
-      const c=norm(b.code),found=db.prepare('SELECT * FROM shares WHERE id=? AND expires>?');let id='',used=key,r=/** @type {any} */(null);
+      // After many failures, work is asked for before the code is looked at, so the answer says nothing about it.
+      const c=norm(b.code),wide=wideNet(ip),need=guard.required(wide);
+      if(need&&!guard.accept(b.proof,c,need))return send(res,429,{error:'Many wrong codes have been tried. Reload the page and try again.',challenge:guard.puzzle(c,need)});
+      const found=db.prepare('SELECT * FROM shares WHERE id=? AND expires>?');let id='',used=key,r=/** @type {any} */(null);
       for(const[i,candidate]of codeIds(c,...ring).entries()){r=found.get(candidate,now());if(r){id=candidate;used=ring[i];break}}
       if(r&&isHeld(id))r=null;
-      if(!r){bump('r'+ip,60000);return send(res,404,{error:'No clipboard found. Check the code; it may have expired.'})}
+      if(!r){bump('r'+ip,60000);guard.failed(wide,'code');return send(res,404,{error:'No clipboard found. Check the code; it may have expired.'})}
       if(r.pw&&used_('p'+id)>=20)return send(res,429,{error:'Too many password attempts. Try again in 15 minutes.'});
       // Failed guesses are limited above. Right ones also cost a slow hash, so every attempt is limited.
       if(r.pw&&b.password&&bump('h'+ip,60000)>30)return send(res,429,{error:'Too many requests. Wait a minute.'});
@@ -232,7 +242,7 @@ function buildApp({db:file=':memory:',now=Date.now,trustProxy=false,quota=500e6,
       // What to hash: for a listed share only a well-formed password, in upper case; otherwise the text as it was sent.
       const typed=typeof b.password!=='string'?null:!ruled?b.password.slice(0,100):PASSWORD.test(b.password)?b.password.toUpperCase():null;
       // A badly formed password counts against the same limits as a wrong one.
-      if(r.pw&&!(typed!==null&&crypto.timingSafeEqual(hashPw(typed,r.salt),r.pw))){if(b.password){bump('r'+ip,60000);bump('p'+id,900000)}return send(res,401,{error:ruled&&b.password&&typed===null?BAD_PASSWORD:'Enter the correct password.',password:true,...(ruled?{sixCharacters:true}:{})})}
+      if(r.pw&&!(typed!==null&&crypto.timingSafeEqual(hashPw(typed,r.salt),r.pw))){if(b.password){bump('r'+ip,60000);bump('p'+id,900000);guard.failed(wide,'password')}return send(res,401,{error:ruled&&b.password&&typed===null?BAD_TYPED:'Enter the correct password.',password:true,...(ruled?{sixCharacters:true}:{})})}
       // A receiver who has already left must not use up a one-time share or hold a download slot.
       if(res.destroyed)return;
       const mine=fetching.get(ip)||0;
@@ -300,9 +310,10 @@ function readConfig(env){
   if(!(minFreeMB>=0))throw Error('MIN_FREE_MB must be 0 or more.');
   const downloadMB=Number(env.DOWNLOAD_MB_PER_10MIN||2000);
   if(!(downloadMB>0))throw Error('DOWNLOAD_MB_PER_10MIN must be more than 0.');
+  if(!['','0','1'].includes(env.GUESS_CHALLENGE||''))throw Error('GUESS_CHALLENGE must be 1 or 0.');
   if(env.TRUST_PROXY==='1'&&!['127.0.0.1','::1','localhost'].includes(host||''))warnings.push('TRUST_PROXY=1 while listening beyond this machine: anyone who can reach the port can choose the address limits apply to.');
   if(url?.protocol==='https:'&&!env.DATA_KEY)warnings.push('DATA_KEY is not set: a copy of the database would be readable.');
-  return{port,host,warnings,options:{db:env.DB_PATH||'clipboard.db',trustProxy:env.TRUST_PROXY==='1',publicUrl:env.PUBLIC_URL,minFree:minFreeMB*1e6,ledger:env.LEDGER_PATH,downloadBudget:downloadMB*1e6,smallSlots:16,dataKey:env.DATA_KEY,previousDataKeys:env.DATA_KEY_PREVIOUS,statsMs:300000}};
+  return{port,host,warnings,options:{db:env.DB_PATH||'clipboard.db',trustProxy:env.TRUST_PROXY==='1',publicUrl:env.PUBLIC_URL,minFree:minFreeMB*1e6,ledger:env.LEDGER_PATH,downloadBudget:downloadMB*1e6,smallSlots:16,challenge:env.GUESS_CHALLENGE!=='0',dataKey:env.DATA_KEY,previousDataKeys:env.DATA_KEY_PREVIOUS,statsMs:300000}};
 }
 module.exports={createApp,netKey,codeIds,keyRing,parseKey,norm,readConfig};
 if(require.main===module){

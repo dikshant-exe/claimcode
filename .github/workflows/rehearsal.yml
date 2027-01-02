@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
   push:
     branches: [beta]
-    paths: ['deploy/**', 'server.js', 'ledger.js', 'scripts/admin.js', 'scripts/rehearse.sh', 'scripts/reliability.mjs', '.github/workflows/rehearsal.yml']
+    paths: ['deploy/**', 'server.js', 'ledger.js', 'guard.js', 'scripts/admin.js', 'scripts/rehearse.sh', 'scripts/reliability.mjs', '.github/workflows/rehearsal.yml']
 permissions:
   contents: read
 jobs:

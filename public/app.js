@@ -37,9 +37,11 @@ const say = text => {
 const copy = (text, done = 'Copied.') => navigator.clipboard.writeText(text)
   .then(() => say(done), () => say('Copy was blocked. Select the text and copy it yourself.'));
 
-// The same rule as server.js, which enforces it for itself. Tested before upper-casing.
+// The same rules as server.js, which enforces them for itself. Tested before upper-casing.
+const NEW_PASSWORD = /^(?=.*[A-Za-z])(?=.*[0-9])[A-Za-z0-9]{6}$/;
 const PASSWORD = /^[A-Za-z0-9]{6}$/;
-const BAD_PASSWORD = 'A password must be exactly 6 letters (A–Z) or numbers (0–9).';
+const BAD_PASSWORD = 'A password must be exactly 6 characters, using both letters (A–Z) and numbers (0–9).';
+const BAD_TYPED = 'This password is exactly 6 letters or numbers.';
 const offline = 'Could not reach the server. Check your connection and try again.';
 const api = async (url, body) => {
   let r, d;
@@ -49,6 +51,16 @@ const api = async (url, body) => {
   } catch { throw Error(offline); }
   if (!r.ok) throw Object.assign(Error(d.error), d, { status: r.status });
   return d;
+};
+
+/** Opens a share, doing the server's puzzle first if it asks for one. */
+const retrieve = async body => {
+  for (let tries = 0; ; tries++) {
+    try { return await api('/api/retrieve', body); } catch (e) {
+      if (!e.challenge || tries === 3) throw e;
+      body = { ...body, proof: { token: e.challenge.token, solution: await solveProof(e.challenge.token, e.challenge.bits) } };
+    }
+  }
 };
 
 /* ---------- Tabs ---------- */
@@ -366,7 +378,7 @@ async function create() {
     if (!draft.length) throw Error('Add some text or a file first.');
     if (draft.length > MAX_ITEMS) throw Error(`A share holds up to ${MAX_ITEMS} items.`);
     const password = $('#newpw').value;
-    if (password && !PASSWORD.test(password)) {
+    if (password && !NEW_PASSWORD.test(password)) {
       $('#newpw').focus();
       throw Error(BAD_PASSWORD);
     }
@@ -706,10 +718,10 @@ $('#get').onsubmit = async e => {
     // A share made before the six-character rule may have any password, so it is sent exactly as typed.
     let password = $('#pw').value;
     if (sixFor === code && password) {
-      if (!PASSWORD.test(password)) { $('#pw').focus(); throw Error(BAD_PASSWORD); }
+      if (!PASSWORD.test(password)) { $('#pw').focus(); throw Error(BAD_TYPED); }
       password = password.toUpperCase();
     }
-    const d = await api('/api/retrieve', { code, password });
+    const d = await retrieve({ code, password });
     history.replaceState(null, '', location.pathname);
     showResult(d);
   } catch (err) {
@@ -718,7 +730,7 @@ $('#get').onsubmit = async e => {
       const first = $('#pwbox').hidden;
       $('#pwbox').hidden = false;
       error.textContent = first ? 'This share is protected. Enter the password.'
-        : err.message === BAD_PASSWORD ? BAD_PASSWORD : 'That is not the correct password.';
+        : err.message === BAD_TYPED ? BAD_TYPED : 'That is not the correct password.';
       $('#pw').focus();
     } else error.textContent = err.message;
   }

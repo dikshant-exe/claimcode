@@ -143,8 +143,8 @@ with sync_playwright() as p:
     a.fill('#label', 'Office handover'); axe(a, 'composer'); fits(a, 'composer')
 
     # Create: a badly formed password is refused before anything is sent, then a lower-case one is accepted
-    for bad in ('pw1', 'pw1abcd', 'pw1ab!', 'pw1 ab'):
-        a.fill('#newpw', bad); a.click('#make'); expect(a.locator('#sendError')).to_contain_text('exactly 6 letters'); expect(a.locator('#ticket output')).to_be_hidden()
+    for bad in ('pw1', 'pw1abcd', 'pw1ab!', 'pw1 ab', '123456', 'abcdef'):
+        a.fill('#newpw', bad); a.click('#make'); expect(a.locator('#sendError')).to_contain_text('both letters'); expect(a.locator('#ticket output')).to_be_hidden()
     a.fill('#newpw', 'pw1abc')
 
     # Create: ticket, QR, copy, new share
@@ -559,3 +559,25 @@ with sync_playwright() as p, tempfile.TemporaryDirectory() as folder:
         browser.close()
     finally:
         server.kill(); server.wait()
+
+# The puzzle asked for after many wrong codes, on a server of this test's own that asks from the first request.
+with sync_playwright() as p:
+    server = subprocess.Popen(['node', 'test/serve-puzzle.js'], env={**os.environ, 'PORT': '3002'}, stdout=subprocess.PIPE, text=True)
+    try:
+        assert 'http://' in server.stdout.readline(), 'the server for the puzzle test did not start'
+        browser = getattr(p, BROWSER).launch(**LAUNCH); errors = []
+        g = browser.new_context(service_workers='block').new_page(); g.on('pageerror', lambda e: errors.append(str(e)))
+        g.goto('http://localhost:3002/')
+        g.locator('#items textarea').fill('behind a puzzle'); g.click('#options summary') if g.locator('#newpw').is_hidden() else None
+        g.fill('#newpw', 'abc123'); g.click('#make'); code = g.locator('#ticket output').inner_text()
+        answers = []; g.on('response', lambda r: answers.append(r.status) if r.url.endswith('/api/retrieve') else None)
+        g.click('#tab-receive'); g.fill('#code', code); g.press('#code', 'Enter'); expect(g.locator('#pwbox')).to_be_visible()
+        g.fill('#pw', 'abc123'); g.press('#pw', 'Enter'); expect(g.locator('.got pre')).to_have_text('behind a puzzle')
+        assert answers == [429, 401, 429, 200], answers
+        rate = g.evaluate("() => { const t = performance.now(); for (let i = 0; i < 100000; i++) shaHead('x'.repeat(60) + i); return 100000 / (performance.now() - t) * 1000; }")
+        print(f'puzzle speed ({BROWSER}): {rate:,.0f} hashes a second; average 16-bit puzzle {65536 / rate:.2f} s, 19-bit {524288 / rate:.2f} s')
+        assert not errors, errors
+        print(f'E2E PUZZLE PASS ({BROWSER})')
+        browser.close()
+    finally:
+        server.terminate(); server.wait()

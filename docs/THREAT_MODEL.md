@@ -7,8 +7,8 @@ Claimcode has no accounts, sessions, cookies or web administration. A share code
 | Threat | Defence | What remains |
 |---|---|---|
 | Unauthorised access | code (about 49 bits), optional password | anyone who has the code can read; codes travel however the sender sends them |
-| Code guessing, enumeration | 10 failed opens per network per minute; same 404 for unknown, expired and revoked | many networks can guess in parallel; with 1,000 live shares one guess hits about 1 in 800 billion |
-| Password guessing | 6 letters or digits for new shares, salted scrypt, per-share and per-network limits | chosen passwords can be easy to guess; a stolen database can be searched offline; someone with the code can lock that share's password for 15 minutes |
+| Code guessing, enumeration | 10 failed opens per network per minute; same 404 for unknown, expired and revoked | a puzzle is asked for after many failures from one /24 or /48, or from everyone together; it slows scripts but a well-equipped attacker can solve it; many networks can guess in parallel; with 1,000 live shares one guess hits about 1 in 800 billion |
+| Password guessing | 6 characters with letters and digits for new shares, salted scrypt, per-share and per-network limits | chosen passwords can be easy to guess; a stolen database can be searched offline; someone with the code can lock that share's password for 15 minutes |
 | Replay of a code | expiry, revoke, one-time and open limits, checked atomically | an unlimited share can be reopened until it expires |
 | Revoking or checking another person's share | needs the 192-bit revoke key; same 404 for wrong code or key | |
 | Privilege escalation | no roles; the only operator tool needs shell access | shell access is total control |

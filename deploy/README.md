@@ -3,7 +3,7 @@
 Needs a Linux server with Node 22.24.0 or a later security release, nginx, a domain and a persistent disk.
 These steps have **not** yet been run on a real host.
 
-1. Copy the whole repository to `/opt/claimcode` (the server needs `ledger.js` beside `server.js`). Check that `/usr/bin/node` exists.
+1. Copy the whole repository to `/opt/claimcode` (the server needs `ledger.js` and `guard.js` beside `server.js`). Check that `/usr/bin/node` exists. `GUESS_CHALLENGE=0` switches off the [guessing puzzle](../docs/OPERATIONS.md#guessing-alerts); leave it unset to keep it.
 2. Create the data key, and keep a copy away from this server and its backups. Without the file the service starts anyway and stores content unencrypted, with a warning in the journal.
    `printf 'DATA_KEY=%s\n' "$(openssl rand -hex 32)" | sudo tee /etc/claimcode.env >/dev/null && sudo chmod 600 /etc/claimcode.env`
 3. In `deploy/claimcode.service`, add `PUBLIC_URL=https://your-domain` to the `Environment=` line (HSTS, canonical link, sitemap). Then

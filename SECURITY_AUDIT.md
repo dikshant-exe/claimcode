@@ -129,6 +129,7 @@ To reproduce a finding by hand, run its edit from `scripts/verify-findings.mjs` 
 | Medium | Without `DATA_KEY` a stolen database is readable | allowed for local use; a warning is printed for an https deployment |
 | Medium | Rolling back the whole disk or machine reverts the database and the ledger together | nothing on the same machine can notice; put `LEDGER_PATH` on another volume |
 | Low | A locked database makes a request fail after about 6 s, and the process serves nothing else while it waits | SQLite calls are synchronous; only another process (backup, admin tool) can lock it |
+| Low | One address shared by many people can be locked for a minute at a time by one of them | per-network limit kept; see docs/EXTERNAL_REVIEW.md area 2 |
 | Low | Password hashing blocks the process for about 40 ms | limited per network; moving it off the main thread changes the order of limit checks and needs its own change |
 | Low | Someone with a code can lock its password for 15 minutes | the alternative allows more guessing |
 | Low | No malware scanning; not end to end | product decisions for the owner |

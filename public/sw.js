@@ -1,6 +1,6 @@
 // Keeps the page itself available offline. Shares are never cached: the API is POST only and is not touched here.
-const CACHE = 'claimcode-v8';
-const SHELL = ['/', '/about', '/features', '/help', '/settings', '/offline', '/nav.js', '/settings.js', '/privacy', '/terms', '/style.css', '/theme.js', '/detect.js', '/app.js', '/library.js', '/commands.js', '/zip.js', '/vendor/qrcode.js', '/favicon.svg', '/fonts/instrument.woff2', '/fonts/martian.woff2'];
+const CACHE = 'claimcode-v9';
+const SHELL = ['/', '/about', '/features', '/help', '/settings', '/offline', '/nav.js', '/settings.js', '/privacy', '/terms', '/style.css', '/theme.js', '/detect.js', '/app.js', '/pow.js', '/library.js', '/commands.js', '/zip.js', '/vendor/qrcode.js', '/favicon.svg', '/fonts/instrument.woff2', '/fonts/martian.woff2'];
 addEventListener('install', e => e.waitUntil(caches.open(CACHE).then(c => c.addAll(SHELL)).then(() => skipWaiting())));
 addEventListener('activate', e => e.waitUntil(caches.keys().then(keys => Promise.all(keys.filter(k => k !== CACHE).map(k => caches.delete(k)))).then(() => clients.claim())));
 // Network first, so a new version is used as soon as the server has it.

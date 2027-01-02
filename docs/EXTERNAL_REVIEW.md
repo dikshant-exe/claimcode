@@ -49,13 +49,17 @@ Test names are files in `test/` without `.test.js`. "Tests" are the project's ow
 
 ### 2. Share codes and guessing
 - **Examine:** randomness, size of the code space, and every way a guess is counted or answered.
-- **Protection:** 10 characters from 31, drawn with `crypto.randomInt` (about 49.5 bits); 10 wrong codes or passwords a minute per network; one 404 for unknown, expired and revoked.
-- **Files:** `server.js` (`code`, `netKey`, `/api/retrieve`)
-- **Tests:** `api` (guessing is rate limited), `reliability` (IPv6 /64), `protections` (forwarded addresses)
-- **Uncertain:** guessing has no ceiling across networks and none per IPv6 /48 (creation and storage have one). nginx counts each IPv6 address separately. With 1,000 live shares one guess hits about 1 in 800 billion, so the odds depend on how many requests the host can take.
-- **Verify independently:** estimate the request rate the real host and edge can sustain and recompute; look for any answer or timing that tells a live code from a dead one.
-- **Cross-network guessing, looked at on 2 January 2027 (not changed):** 2,000 wrong codes sent from 2,000 /64 blocks of one /48 all got 404 and none got 429, so one IPv6 customer is not held back by the per-network limit. The six-character password rule does not change this. With 1,000 live shares all year, the chance of finding any one share is about 0.6% at 167 guesses a second, 4% at 1,000 and 32% at 10,000; password shares still need the password.
-- **Options:** (a) a failed-open ceiling per /48, as creation has: small, but does nothing against many unrelated networks. (b) An alert on the total rate of failed opens: no effect on honest users, needs someone to act. (c) A hard ceiling for all networks together: an attacker could use it to stop everyone opening shares. Suggested: (a) with (b), as a separate change.
+- **Protection:** 10 characters from 31, drawn with `crypto.randomInt` (about 49.5 bits); one 404 for unknown, expired and revoked; 10 wrong codes or passwords a minute per network. Above 100 in ten minutes from one IPv4 /24 or IPv6 /48, or 300 in a minute from everyone, a proof of work (16 to 19 bits) is required before a code is looked at. It blocks no one. Counted alerts name no address, code or password.
+- **Files:** `server.js` (`code`, `netKey`, `/api/retrieve`), `guard.js`, `public/pow.js`
+- **Tests:** `guard` (distributed attempts, thresholds, replay and forgery, legitimate users, failures of the counters), `api`, `reliability` (IPv6 /64), `protections` (forwarded addresses), `e2e` (the puzzle in the browser)
+- **Uncertain:**
+  - The puzzle is a speed bump. Native or GPU code solves it far faster than a phone, so the size of the code is the real defence.
+  - There is no ceiling on guesses from many networks, on purpose: any such ceiling could be used to stop everyone.
+  - One attacker behind the same address as other people (carrier NAT) can still use up that address's 10 wrong tries a minute. This is unchanged; fixing it means loosening the per-network limit.
+  - Someone can keep the puzzle switched on for everyone by sending wrong codes. Scripts using the API, and tabs loaded before this version, cannot open shares then until they solve it or reload.
+  - The thresholds are estimates, not measured on real traffic. IPv6 blocks wider than /48 are counted separately. nginx counts each IPv6 address separately.
+  - Restarting the server ends outstanding puzzles, not the counts.
+- **Verify independently:** estimate the request rate the real host and edge can sustain; look for any answer or timing that tells a live code from a dead one; time the puzzle on the slowest phones you support.
 
 ### 3. Uploads and downloads
 - **Examine:** what is accepted, how it is stored, and what a recipient's browser does with it.
@@ -99,11 +103,11 @@ Test names are files in `test/` without `.test.js`. "Tests" are the project's ow
 
 ### 8. Passwords and expiry
 - **Examine:** strength against guessing, compatibility with older shares, and whether an expired share can still be read.
-- **Protection:** a new password is exactly 6 ASCII letters or digits, held as upper case; the server checks this itself, before upper-casing. scrypt with a random salt, constant-time comparison; 20 wrong or badly formed tries per share in 15 minutes, counted across all networks; expiry checked on every read and swept each minute.
+- **Protection:** a new password is exactly 6 ASCII letters and digits with at least one of each, held as upper case; the server checks this itself, before upper-casing. scrypt with a random salt, constant-time comparison; 20 wrong or badly formed tries per share in 15 minutes, counted across all networks; expiry checked on every read and swept each minute.
 - **Older shares:** listed in no `pwrule` row, so their password is compared exactly as typed (first 100 characters). They keep whatever strength they had until they expire, at most 7 days.
 - **Files:** `server.js` (`PASSWORD`, `hashPw`, `/api/retrieve`, `sweep`), `public/app.js` (same pattern)
 - **Tests:** `password`, `api`, `regress` (per-share limit, replayed passwords), `reliability` (failed cleanup)
-- **Uncertain:** 6 characters give at most about 2.18 billion values (31 bits), and longer passwords are no longer possible. Random ones are safe against the per-share limit (about 13,000 tries in 7 days); ones people choose, such as `123456`, are not. A stolen database can be searched offline. The lock lets someone with the code keep the recipient out. The server clock is trusted.
+- **Uncertain:** The rule allows about 1.87 billion values (31 bits), and longer passwords are no longer possible. Random ones are safe against the per-share limit (about 13,000 tries in 7 days); ones people choose, such as `abc123`, are not. Shares made before both kinds were required may be all digits or all letters. A stolen database can be searched offline. The lock lets someone with the code keep the recipient out. The server clock is trusted.
 - **Rollback:** the version before can read the database, but compares these passwords as typed, so a recipient must type capitals. It accepts any password for the shares it creates.
 - **Verify independently:** decide whether the fixed length is acceptable; test clock jumps on the real host.
 
