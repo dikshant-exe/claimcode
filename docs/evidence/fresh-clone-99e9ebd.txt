@@ -1,0 +1,32 @@
+Fresh clone of beta, 2027-01-02T06:51:36Z
+commit 99e9ebdfca97376be2f9a7e56084dd182a4e248e
+Linux 6.18.44-fc-v5796; Ubuntu 24.04.5 LTS
+node v22.24.0, npm 10.9.9, Python 3.13.18, playwright 1.63.0, nginx version: nginx/1.24.0 (Ubuntu), OpenSSL 3.0.13, pip-audit 2.10.1
+exit 0  npm ci
+      found 0 vulnerabilities
+exit 0  npm test
+      # tests 190
+      # pass 190
+      # fail 0
+      # skipped 0
+exit 0  npx tsc -p jsconfig.json
+exit 0  git diff --check
+exit 0  git diff --check 4b825dc642cb6eb9a060e54bf8d69288fbee4904 HEAD -- server.js ledger.js scripts test docs
+exit 0  npm audit
+      found 0 vulnerabilities
+exit 0  pip-audit -r requirements-test.txt
+      No known vulnerabilities found
+exit 0  node scripts/verify-findings.mjs
+      every listed finding has a test that fails without its fix
+exit 0  node scripts/reliability.mjs
+      all drills passed
+exit 0  python3 test/e2e.py
+      E2E PASS (chromium)
+      E2E LIBRARY PASS (chromium)
+      E2E SCENARIOS PASS (chromium)
+      E2E SHARING BOX PASS (chromium)
+      E2E REGRESSIONS PASS (chromium)
+      E2E PAGES PASS (chromium)
+      E2E HELD SHARES PASS (chromium)
+not run here: test/e2e.py in Firefox and WebKit (the browser download host is blocked in this sandbox)
+working tree after: 0 changed files
